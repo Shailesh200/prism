@@ -113,87 +113,108 @@ type IdentityRow = {
  * changed category without changing bytes) mean the stored payload is the one
  * we were about to write. `canReuseCachedFile` already relies on this, and a
  * schema version bump invalidates the whole cache when the derivation changes.
+ *
+ * The write is chunked and yields between chunks. One transaction for every
+ * file blocks the daemon, so a tool call cannot get the "still indexing"
+ * reply until the whole save finishes.
  */
-export function saveSnapshot(
+const SAVE_CHUNK = 50;
+
+function yieldToEventLoop(): Promise<void> {
+  return new Promise((resolve) => {
+    setImmediate(resolve);
+  });
+}
+
+export async function saveSnapshot(
   db: Database.Database,
   snapshot: IndexSnapshot,
   options: { readonly prune?: boolean } = {},
-): void {
-  const tx = db.transaction(() => {
-    const existing = new Map<string, IdentityRow>();
-    const rows = db
-      .prepare(
-        `SELECT path, content_hash, plugin_id, status
-         FROM indexed_files WHERE root_path = ?`,
-      )
-      .all(snapshot.rootPath) as IdentityRow[];
-    for (const row of rows) existing.set(row.path, row);
+): Promise<void> {
+  await yieldToEventLoop();
+  const existing = new Map<string, IdentityRow>();
+  const rows = db
+    .prepare(
+      `SELECT path, content_hash, plugin_id, status
+       FROM indexed_files WHERE root_path = ?`,
+    )
+    .all(snapshot.rootPath) as IdentityRow[];
+  for (const row of rows) existing.set(row.path, row);
 
-    db.prepare(
-      `INSERT INTO index_meta
-        (root_path, repo_id, indexed_at, stats_json, warnings_json, source)
-       VALUES (?, ?, ?, ?, ?, 'local')
-       ON CONFLICT(root_path) DO UPDATE SET
-         repo_id = excluded.repo_id,
-         indexed_at = excluded.indexed_at,
-         stats_json = excluded.stats_json,
-         warnings_json = excluded.warnings_json,
-         source = excluded.source`,
-    ).run(
-      snapshot.rootPath,
-      snapshot.repoId,
-      snapshot.indexedAt,
-      JSON.stringify(snapshot.stats),
-      JSON.stringify(snapshot.warnings),
-    );
+  db.prepare(
+    `INSERT INTO index_meta
+      (root_path, repo_id, indexed_at, stats_json, warnings_json, source)
+     VALUES (?, ?, ?, ?, ?, 'local')
+     ON CONFLICT(root_path) DO UPDATE SET
+       repo_id = excluded.repo_id,
+       indexed_at = excluded.indexed_at,
+       stats_json = excluded.stats_json,
+       warnings_json = excluded.warnings_json,
+       source = excluded.source`,
+  ).run(
+    snapshot.rootPath,
+    snapshot.repoId,
+    snapshot.indexedAt,
+    JSON.stringify(snapshot.stats),
+    JSON.stringify(snapshot.warnings),
+  );
 
-    const upsert = db.prepare(
-      `INSERT INTO indexed_files
-        (root_path, path, content_hash, plugin_id, status, payload_json)
-       VALUES (?, ?, ?, ?, ?, ?)
-       ON CONFLICT(root_path, path) DO UPDATE SET
-         content_hash = excluded.content_hash,
-         plugin_id = excluded.plugin_id,
-         status = excluded.status,
-         payload_json = excluded.payload_json`,
-    );
+  const upsert = db.prepare(
+    `INSERT INTO indexed_files
+      (root_path, path, content_hash, plugin_id, status, payload_json)
+     VALUES (?, ?, ?, ?, ?, ?)
+     ON CONFLICT(root_path, path) DO UPDATE SET
+       content_hash = excluded.content_hash,
+       plugin_id = excluded.plugin_id,
+       status = excluded.status,
+       payload_json = excluded.payload_json`,
+  );
 
-    const live = new Set<string>();
-    for (const file of snapshot.files) {
-      live.add(file.path);
-
-      const prior = existing.get(file.path);
-      if (
-        prior &&
-        prior.content_hash === file.contentHash &&
-        prior.plugin_id === file.pluginId &&
-        prior.status === file.status
-      ) {
-        continue;
+  const live = new Set<string>();
+  const writeSlice = (slice: readonly IndexSnapshot["files"][number][]) => {
+    const tx = db.transaction(() => {
+      for (const file of slice) {
+        live.add(file.path);
+        const prior = existing.get(file.path);
+        if (
+          prior &&
+          prior.content_hash === file.contentHash &&
+          prior.plugin_id === file.pluginId &&
+          prior.status === file.status
+        ) {
+          continue;
+        }
+        const payload = {
+          symbols: file.symbols,
+          imports: file.imports,
+          exports: file.exports,
+          references: file.references,
+          diagnostics: file.diagnostics,
+          ...(file.error === undefined ? {} : { error: file.error }),
+        };
+        upsert.run(
+          snapshot.rootPath,
+          file.path,
+          file.contentHash,
+          file.pluginId,
+          file.status,
+          JSON.stringify(payload),
+        );
       }
+    });
+    tx();
+  };
 
-      const payload = {
-        symbols: file.symbols,
-        imports: file.imports,
-        exports: file.exports,
-        references: file.references,
-        diagnostics: file.diagnostics,
-        ...(file.error === undefined ? {} : { error: file.error }),
-      };
-      upsert.run(
-        snapshot.rootPath,
-        file.path,
-        file.contentHash,
-        file.pluginId,
-        file.status,
-        JSON.stringify(payload),
-      );
-    }
+  for (let i = 0; i < snapshot.files.length; i += SAVE_CHUNK) {
+    writeSlice(snapshot.files.slice(i, i + SAVE_CHUNK));
+    await yieldToEventLoop();
+  }
 
-    if (options.prune === false) return;
-    const remove = db.prepare(
-      `DELETE FROM indexed_files WHERE root_path = ? AND path = ?`,
-    );
+  if (options.prune === false) return;
+  const remove = db.prepare(
+    `DELETE FROM indexed_files WHERE root_path = ? AND path = ?`,
+  );
+  const tx = db.transaction(() => {
     for (const path of existing.keys()) {
       if (!live.has(path)) remove.run(snapshot.rootPath, path);
     }

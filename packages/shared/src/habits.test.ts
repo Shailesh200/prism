@@ -13,6 +13,7 @@ import { beforeEach, describe, expect, it } from "vitest";
 import {
   addHabit,
   findHabit,
+  parseStep,
   findSecret,
   habitInstructions,
   habitSkillMarkdown,
@@ -63,6 +64,35 @@ describe("habits store", () => {
     expect(after.ok && after.value.habits).toEqual([]);
   });
 
+  it("saves a long name, source, action, and more than 20 steps", async () => {
+    const action = "x".repeat(800);
+    const steps = Array.from({ length: 21 }, (_, i) => ({
+      source: i === 0 ? "s".repeat(80) : "github",
+      action: i === 0 ? action : `step ${i}`,
+    }));
+    const added = await addHabit(
+      {
+        ...startMyDay,
+        name: "n".repeat(120),
+        description: "y".repeat(400),
+        steps,
+      },
+      env,
+    );
+    expect(added.ok).toBe(true);
+    const edited = await replaceHabit(
+      "n".repeat(120),
+      {
+        ...startMyDay,
+        name: "n".repeat(120),
+        description: "y".repeat(400),
+        steps: [{ source: "github", action, filter: "z".repeat(400) }],
+      },
+      env,
+    );
+    expect(edited.ok && edited.value.steps[0]?.action).toBe(action);
+  });
+
   it("HAB-2: edit re-validates", async () => {
     await addHabit(startMyDay, env);
     const bad = await replaceHabit(
@@ -95,7 +125,7 @@ describe("habits store", () => {
       "eyJhbGciOiJIUzI1NiJ9.eyJzdWIiOiIxMjM0NTY3ODkwIn0.dozjgNryP4J3jVmNHl0w5N",
       "Authorization: Bearer abcdef1234567890xyz",
       "https://user:hunter2@example.com/api",
-      "0123456789abcdef0123456789abcdef01234567",
+      "0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef",
       "AbCdEfGhIjKlMnOpQrStUvWxYz0123456789AbCd",
     ];
     for (const secret of samples) {
@@ -210,9 +240,34 @@ describe("habits as skills", () => {
     if (back && !back.ok) expect(back.error.message).not.toContain("ghp_");
   });
 
-  it("a multi-line field is refused (the layout is one line per field)", async () => {
-    const res = await addHabit({ ...startMyDay, description: "one\ntwo" }, env);
-    expect(res.ok).toBe(false);
+  it("keeps a line break and a pipe inside a step", async () => {
+    const action = "compare a | b\nthen stop";
+    const added = await addHabit(
+      {
+        ...startMyDay,
+        description: "one\ntwo",
+        steps: [{ source: "github", action, filter: "repo:me|fork" }],
+      },
+      env,
+    );
+    expect(added.ok).toBe(true);
+    const file = await readHabits(env);
+    const habit = file.ok ? file.value.habits[0] : undefined;
+    expect(habit?.description).toBe("one\ntwo");
+    expect(habit?.steps[0]?.action).toBe(action);
+    expect(habit?.steps[0]?.filter).toBe("repo:me|fork");
+    expect(parseStep("github: compare a \\| b")).toEqual({
+      source: "github",
+      action: "compare a | b",
+    });
+    expect(parseStep("github: list PRs | repo:me")).toEqual({
+      source: "github",
+      action: "list PRs",
+      filter: "repo:me",
+    });
+    expect(
+      findSecret("commit 0123456789abcdef0123456789abcdef01234567"),
+    ).toBeUndefined();
   });
 
   it("migrates habits.json once, keeps a backup, removes the old store", async () => {

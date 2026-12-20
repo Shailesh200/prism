@@ -134,7 +134,7 @@ export function claudeHooks(): Record<string, unknown> {
       Stop: [
         {
           hooks: [
-            command("stop", 120),
+            command("stop", 8),
             { ...command("stop-wait", 120), asyncRewake: true },
           ],
         },
@@ -218,7 +218,7 @@ export function devClaudeHooks(target: {
       Stop: [
         {
           hooks: [
-            command("stop", 120),
+            command("stop", 8),
             { ...command("stop-wait", 120), asyncRewake: true },
           ],
         },

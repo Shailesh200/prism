@@ -14,6 +14,7 @@
  * Node-only. Import from `@repo-prism/shared/habits`, never the barrel.
  */
 
+import { createHash } from "node:crypto";
 import { existsSync } from "node:fs";
 import {
   chmod,
@@ -52,14 +53,14 @@ export const HABIT_OUTPUT_FORMATS = [
 
 export const HabitStepSchema = z.object({
   /** Free label; the known sources above only drive hints. */
-  source: z.string().trim().min(1).max(40),
-  action: z.string().trim().min(1).max(300),
-  filter: z.string().trim().min(1).max(200).optional(),
+  source: z.string().trim().min(1),
+  action: z.string().trim().min(1),
+  filter: z.string().trim().min(1).optional(),
 });
 export const HabitSchema = z.object({
-  name: z.string().trim().min(1).max(60),
-  description: z.string().trim().max(200).optional(),
-  steps: z.array(HabitStepSchema).min(1).max(20),
+  name: z.string().trim().min(1),
+  description: z.string().trim().optional(),
+  steps: z.array(HabitStepSchema).min(1),
   output: z.object({
     format: z.enum(HABIT_OUTPUT_FORMATS),
     template: z.string().trim().min(1).optional(),
@@ -108,6 +109,11 @@ const SECRET_PATTERNS: readonly {
   { kind: "long hex string", re: /\b[0-9a-f]{33,}\b/i },
 ];
 
+/** A git SHA is 40 hex characters. Longer runs are still treated as keys. */
+function isGitSha(hex: string): boolean {
+  return hex.length === 40;
+}
+
 /** 33+ chars of base64 with upper, lower and digits: a key, not a word or slug. */
 function looksLikeEncodedKey(text: string): boolean {
   return (text.match(/[A-Za-z0-9+/_]{33,}={0,2}/g) ?? []).some(
@@ -118,6 +124,11 @@ function looksLikeEncodedKey(text: string): boolean {
 /** Names the kind of secret found, never the secret itself. */
 export function findSecret(text: string): string | undefined {
   for (const { kind, re } of SECRET_PATTERNS) {
+    if (kind === "long hex string") {
+      const hits = text.match(/\b[0-9a-f]{33,}\b/gi) ?? [];
+      if (hits.some((hit) => !isGitSha(hit))) return kind;
+      continue;
+    }
     if (re.test(text)) return kind;
   }
   return looksLikeEncodedKey(text) ? "long base64 string" : undefined;
@@ -150,10 +161,6 @@ export function validateHabit(input: unknown): Result<Habit, PrismError> {
     ]),
   ];
   for (const [field, value] of fields) {
-    // The SKILL.md layout is one line per field.
-    if (value && /[\r\n]/.test(value)) {
-      return err(invalid(`Invalid habit: ${field} must be one line.`));
-    }
     const kind = value ? findSecret(value) : undefined;
     if (kind) {
       return err(
@@ -176,25 +183,83 @@ export function normaliseHabitName(name: string): string {
 const PREAMBLE =
   "Run these steps in order with your own connected tools (MCP servers, CLIs). If a source is not connected, say so in one line and continue. Prism does not fetch anything. Then write the result in the output format below.";
 
-/** `github: list my open PRs | repo:me/x` → {source, action, filter}. */
+/**
+ * One physical line in SKILL.md. Newlines and `|` are escaped so a field can
+ * hold either without becoming a new line or a filter.
+ */
+function escapeField(value: string): string {
+  return value
+    .replaceAll("\\", "\\\\")
+    .replaceAll("\r\n", "\n")
+    .replaceAll("\r", "\n")
+    .replaceAll("\n", "\\n")
+    .replaceAll("|", "\\|");
+}
+
+function unescapeField(value: string): string {
+  let out = "";
+  for (let i = 0; i < value.length; i++) {
+    if (value[i] === "\\" && i + 1 < value.length) {
+      const next = value[i + 1];
+      if (next === "n") {
+        out += "\n";
+        i += 1;
+        continue;
+      }
+      if (next === "|" || next === "\\") {
+        out += next;
+        i += 1;
+        continue;
+      }
+    }
+    out += value[i];
+  }
+  return out;
+}
+
+/** Split on `sep` that is not escaped with a backslash. */
+function splitUnescaped(text: string, sep: string): string[] {
+  const parts: string[] = [];
+  let current = "";
+  for (let i = 0; i < text.length; i++) {
+    if (text[i] === "\\" && i + 1 < text.length) {
+      current += text[i]! + text[i + 1]!;
+      i += 1;
+      continue;
+    }
+    if (text[i] === sep) {
+      parts.push(current);
+      current = "";
+      continue;
+    }
+    current += text[i];
+  }
+  parts.push(current);
+  return parts;
+}
+
+/** `github: list my open PRs | repo:me/x` → {source, action, filter}. A `\|` stays in the action. */
 export function parseStep(text: string): HabitStep | undefined {
   const colon = text.indexOf(":");
   if (colon <= 0) return undefined;
-  const source = text.slice(0, colon).trim();
-  const [action = "", ...rest] = text.slice(colon + 1).split("|");
-  const filter = rest.join("|").trim();
-  if (!source || !action.trim()) return undefined;
-  return { source, action: action.trim(), ...(filter ? { filter } : {}) };
+  const source = unescapeField(text.slice(0, colon).trim());
+  const [action = "", ...rest] = splitUnescaped(text.slice(colon + 1), "|");
+  const filter = unescapeField(rest.join("|").trim());
+  const actionText = unescapeField(action.trim());
+  if (!source || !actionText) return undefined;
+  return { source, action: actionText, ...(filter ? { filter } : {}) };
 }
 
-/** Skill folder name: `start my day` → `start-my-day`. */
+/** Skill folder name: `start my day` → `start-my-day`. Long names stay in the file; the folder stays short. */
 export function habitSlug(name: string): string {
-  return (
+  const slug =
     normaliseHabitName(name)
       .replace(/[^a-z0-9 ]/g, "")
       .trim()
-      .replace(/ +/g, "-") || "habit"
-  );
+      .replace(/ +/g, "-") || "habit";
+  if (slug.length <= 80) return slug;
+  const hash = createHash("sha256").update(slug).digest("hex").slice(0, 8);
+  return `${slug.slice(0, 80)}-${hash}`;
 }
 
 /** Marks a SKILL.md as a habit; other skills in the folder are left alone. */
@@ -215,22 +280,24 @@ export function habitSkillMarkdown(habit: Habit): string {
     HABIT_KIND,
     "---",
     "",
-    `# ${habit.name}`,
+    `# ${escapeField(habit.name)}`,
     "",
-    ...(habit.description ? [`Description: ${habit.description}`, ""] : []),
+    ...(habit.description
+      ? [`Description: ${escapeField(habit.description)}`, ""]
+      : []),
     PREAMBLE,
     "",
     "## Steps",
     "",
     ...habit.steps.map(
       (step, i) =>
-        `${i + 1}. ${step.source}: ${step.action}${step.filter ? ` | ${step.filter}` : ""}`,
+        `${i + 1}. ${escapeField(step.source)}: ${escapeField(step.action)}${step.filter ? ` | ${escapeField(step.filter)}` : ""}`,
     ),
     "",
     "## Output",
     "",
     habit.output.template
-      ? `${habit.output.format}: ${habit.output.template}`
+      ? `${habit.output.format}: ${escapeField(habit.output.template)}`
       : habit.output.format,
     "",
   ].join("\n");
@@ -257,11 +324,13 @@ export function parseHabitSkill(
       .find((line) => line.trim()) ?? "";
   const colon = outputLine.indexOf(":");
   const format = (colon < 0 ? outputLine : outputLine.slice(0, colon)).trim();
-  const template = colon < 0 ? "" : outputLine.slice(colon + 1).trim();
+  const template =
+    colon < 0 ? "" : unescapeField(outputLine.slice(colon + 1).trim());
   const description = /^Description: (.+)$/m.exec(body)?.[1]?.trim();
+  const name = /^# (.+)$/m.exec(body)?.[1]?.trim();
   return validateHabit({
-    name: /^# (.+)$/m.exec(body)?.[1]?.trim(),
-    ...(description ? { description } : {}),
+    ...(name ? { name: unescapeField(name) } : {}),
+    ...(description ? { description: unescapeField(description) } : {}),
     steps,
     output: { format, ...(template ? { template } : {}) },
   });

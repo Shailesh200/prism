@@ -769,8 +769,8 @@ async function stop() {
 const STOP_WAIT_MS = 110_000;
 /** One daemon wait; the route caps it at 10 s. */
 const STOP_WAIT_POLL_MS = 10_000;
-/** How long `stop-wait` looks for the receipt its sibling `stop` answered. */
-const STOP_WAIT_HANDOFF_MS = 3_000;
+/** How long `stop-wait` looks for the receipt its sibling `stop` answered: as long as `stop` may run (its 8 s hook timeout). */
+const STOP_WAIT_HANDOFF_MS = 8_000;
 
 function stopStatePath() {
   return join(home(), "workspaces", workspaceKey(cwd), "hooks", "stops.json");

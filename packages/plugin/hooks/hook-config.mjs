@@ -35,7 +35,7 @@ var CLAUDE_HOOK_PLAN = [
   {
     on: "Stop",
     steps: [
-      { event: "stop", timeout: 120 },
+      { event: "stop", timeout: 8 },
       { event: "stop-wait", timeout: 120, asyncRewake: true },
     ],
   },
@@ -44,6 +44,17 @@ var EARLIER_CLAUDE_HOOK_PLANS = {
   "2.0.0-pre": CLAUDE_HOOK_PLAN.map((group) =>
     group.on === "Stop"
       ? { on: "Stop", steps: [{ event: "stop", timeout: 120 }] }
+      : group,
+  ),
+  "2.0.3": CLAUDE_HOOK_PLAN.map((group) =>
+    group.on === "Stop"
+      ? {
+          on: "Stop",
+          steps: [
+            { event: "stop", timeout: 120 },
+            { event: "stop-wait", timeout: 120, asyncRewake: true },
+          ],
+        }
       : group,
   ),
 };

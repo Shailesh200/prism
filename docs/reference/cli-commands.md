@@ -66,7 +66,7 @@ prism uninstall --purge
 
 ### `prism upgrade`
 
-Re-link the recorded clients to the current build and restart the daemon
+Download the latest npm package when Prism was installed from npm, re-link the recorded clients, and restart the daemon
 
 ```bash
 prism upgrade
@@ -203,13 +203,13 @@ What breaks if this file or symbol changes
 prism blast src/core/index.ts --fail-on high
 ```
 
-### `prism review [paths...]`
+### `prism review [target...]`
 
-Risk of the current changes, or of the paths you name
+Risk of the working tree, the files you name, or a GitHub pull request
 
 | Argument | Meaning |
 |---|---|
-| `[paths...]` | Files to review (default: the working-tree diff) |
+| `[target...]` | Files to review, or one github.com pull request URL. Default: the working-tree diff |
 
 | Option | Meaning |
 |---|---|
@@ -228,7 +228,7 @@ prism review --base origin/main --fail-on high
 ```
 
 ```bash
-prism review --base origin/main --format sarif
+prism review https://github.com/org/repo/pull/1
 ```
 
 ### `prism safe-delete <target>`

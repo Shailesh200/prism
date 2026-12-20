@@ -193,6 +193,33 @@ async function takeLock(
   return null;
 }
 
+const INDEX_ANSWER_MS = 2_000;
+
+/** Answer a tool without waiting out a long first index. */
+async function workspaceForTool(
+  pool: WorkspacePool,
+  root: string,
+): Promise<Result<PrismWorkspace, PrismError>> {
+  let timer: ReturnType<typeof setTimeout> | undefined;
+  const raced = await Promise.race([
+    pool.get(root).then((result) => ({ kind: "done" as const, result })),
+    new Promise<{ kind: "wait" }>((resolve) => {
+      timer = setTimeout(() => resolve({ kind: "wait" }), INDEX_ANSWER_MS);
+    }),
+  ]);
+  clearTimeout(timer);
+  if (raced.kind === "wait") {
+    return {
+      ok: false,
+      error: prismError(
+        PrismErrorCode.INDEX_REQUIRED,
+        "Still indexing this repository. The index keeps running; call again in a moment.",
+      ),
+    };
+  }
+  return raced.result;
+}
+
 export async function startDaemon(
   options: StartDaemonOptions,
 ): Promise<DaemonStartOutcome> {
@@ -414,7 +441,7 @@ export async function startDaemon(
       }
       const args = tool.parseArgs(internal ? body : (body.args ?? {}));
       if (!args.ok) return send(res, 400, { ok: false, error: args.error });
-      const ready = await pool.get(root);
+      const ready = await workspaceForTool(pool, root);
       if (!ready.ok) return send(res, 200, { ok: false, error: ready.error });
       try {
         const result = await tool.call(

@@ -116,7 +116,7 @@ export const COMMANDS: readonly CommandSpec[] = [
     name: "upgrade",
     group: "Set up",
     summary:
-      "Re-link the recorded clients to the current build and restart the daemon",
+      "Download the latest npm package when Prism was installed from npm, re-link the recorded clients, and restart the daemon",
     handler: upgradeCommand,
     examples: ["prism upgrade"],
   },

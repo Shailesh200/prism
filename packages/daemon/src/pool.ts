@@ -454,10 +454,11 @@ export function createWorkspacePool(options: PoolOptions): WorkspacePool {
     log(`indexed ${entry.root} in ${Date.now() - started}ms`);
     entry.workspace = opened.value;
     entry.head = readGitHead(entry.root)?.sha ?? null;
-    await options
+    startWatching(entry, opened.value);
+    // Snapshot and prewarm used to finish before any tool could answer.
+    void options
       .onIndexed?.(opened.value)
       .catch((error: unknown) => indexedHookFailed(entry.root, error));
-    startWatching(entry, opened.value);
     return ok(opened.value);
   };
 

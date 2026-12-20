@@ -1,5 +1,25 @@
+import { DAEMON_TIMEOUT } from "@repo-prism/daemon";
 import { describe, expect, it } from "vitest";
-import { serialiseForMcp, VOLATILE_KEYS } from "./tool-registry.js";
+import {
+  daemonStillWorking,
+  serialiseForMcp,
+  VOLATILE_KEYS,
+} from "./tool-registry.js";
+
+describe("daemonStillWorking", () => {
+  it("a timed-out daemon is left to finish, and a dead one is not", () => {
+    expect(
+      daemonStillWorking({ kind: "unavailable", reason: DAEMON_TIMEOUT }),
+    ).toBe(true);
+    expect(
+      daemonStillWorking({
+        kind: "unavailable",
+        reason: "daemon is not reachable",
+      }),
+    ).toBe(false);
+    expect(daemonStillWorking(undefined)).toBe(false);
+  });
+});
 
 describe("serialiseForMcp (plan P16)", () => {
   it("CACHE-2 puts volatile fields last in every object, values untouched", () => {

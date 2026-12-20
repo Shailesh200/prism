@@ -4854,22 +4854,19 @@ var LensFactSchema = exports_external.object({
 });
 var LensDefinitionSchema = exports_external.object({
   id: LensIdSchema,
-  name: exports_external.string().min(1).max(60),
-  role: exports_external.string().min(1).max(200),
-  focus: exports_external.string().min(1).max(600),
-  tone: exports_external.string().max(200).default(""),
-  checklist: exports_external
-    .array(exports_external.string().min(1).max(300))
-    .max(20),
+  name: exports_external.string().min(1),
+  role: exports_external.string().min(1),
+  focus: exports_external.string().min(1),
+  tone: exports_external.string().default(""),
+  checklist: exports_external.array(exports_external.string().min(1)),
   evidence: exports_external.array(LensEvidenceSchema),
-  procedure: exports_external.string().max(2500).default(""),
+  procedure: exports_external.string().default(""),
   enabled: exports_external.boolean().default(true),
   seededDefault: exports_external.boolean().default(false),
   triggers: exports_external
-    .array(exports_external.string().min(1).max(80))
-    .max(20)
+    .array(exports_external.string().min(1))
     .default([]),
-  checks: exports_external.array(LensCheckIdSchema).max(20).default([]),
+  checks: exports_external.array(LensCheckIdSchema).default([]),
   overrules: exports_external
     .array(
       exports_external.object({
@@ -5195,22 +5192,19 @@ function lensProcedure(lens) {
 `);
 }
 var CustomLensDraftSchema = exports_external.object({
-  name: exports_external.string().trim().min(1).max(60),
-  role: exports_external.string().trim().min(1).max(200),
-  focus: exports_external.string().trim().min(1).max(600),
-  tone: exports_external.string().trim().max(200).optional(),
+  name: exports_external.string().trim().min(1),
+  role: exports_external.string().trim().min(1),
+  focus: exports_external.string().trim().min(1),
+  tone: exports_external.string().trim().optional(),
   checklist: exports_external
-    .array(exports_external.string().trim().min(1).max(300))
-    .min(1)
-    .max(20),
+    .array(exports_external.string().trim().min(1))
+    .min(1),
   evidence: exports_external.array(exports_external.enum(LENS_EVIDENCE)).min(1),
   triggers: exports_external
-    .array(exports_external.string().trim().min(1).max(80))
-    .max(20)
+    .array(exports_external.string().trim().min(1))
     .optional(),
   checks: exports_external
     .array(exports_external.string().trim().min(1))
-    .max(20)
     .optional(),
 });
 

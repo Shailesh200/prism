@@ -72,7 +72,7 @@ describe("hook config plan (round 4)", () => {
   it("this release's plan has the background stop-wait; the earlier one does not", () => {
     const stop = CLAUDE_HOOK_PLAN.find((g) => g.on === "Stop")!;
     expect(stop.steps).toEqual([
-      { event: "stop", timeout: 120 },
+      { event: "stop", timeout: 8 },
       { event: "stop-wait", timeout: 120, asyncRewake: true },
     ]);
     expect(planHash(oldPlan)).not.toBe(planHash(CLAUDE_HOOK_PLAN));
@@ -85,6 +85,22 @@ describe("hook config plan (round 4)", () => {
     expect(hooks.Stop?.[0]).toEqual(USER_HOOKS.Stop[0]);
     expect(hooks.PreToolUse?.[0]).toEqual(USER_HOOKS.PreToolUse[0]);
     expect(parseLauncher(launcher)?.node).toBe(process.execPath);
+  });
+
+  it("knows the 120s foreground stop from 2.0.3", () => {
+    const { launcher } = pack();
+    const previous = EARLIER_CLAUDE_HOOK_PLANS["2.0.3"]!;
+    const hooks: Record<string, unknown[]> = structuredClone(USER_HOOKS);
+    for (const [on, entries] of Object.entries(
+      claudeHookEntries(launcher, previous),
+    )) {
+      hooks[on] = [...(hooks[on] ?? []), ...entries];
+    }
+    expect(inspectClaudeHooks(hooks)).toEqual({
+      state: "outdated",
+      from: "2.0.3",
+      launcher,
+    });
   });
 
   it("knows a plan an earlier release wrote", () => {

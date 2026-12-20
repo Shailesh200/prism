@@ -66,7 +66,9 @@ export const CLAUDE_HOOK_PLAN: readonly HookGroup[] = [
   {
     on: "Stop",
     steps: [
-      { event: "stop", timeout: 120 },
+      // The script itself returns within 1 s. 8 s is the host's kill timer,
+      // so a hung stop cannot hold the turn for two minutes.
+      { event: "stop", timeout: 8 },
       { event: "stop-wait", timeout: 120, asyncRewake: true },
     ],
   },
@@ -84,6 +86,18 @@ export const EARLIER_CLAUDE_HOOK_PLANS: Readonly<
   "2.0.0-pre": CLAUDE_HOOK_PLAN.map((group) =>
     group.on === "Stop"
       ? { on: "Stop", steps: [{ event: "stop", timeout: 120 }] }
+      : group,
+  ),
+  // 2.0.3 let the foreground stop run for 120 s.
+  "2.0.3": CLAUDE_HOOK_PLAN.map((group) =>
+    group.on === "Stop"
+      ? {
+          on: "Stop",
+          steps: [
+            { event: "stop", timeout: 120 },
+            { event: "stop-wait", timeout: 120, asyncRewake: true },
+          ],
+        }
       : group,
   ),
 };

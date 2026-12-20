@@ -251,6 +251,7 @@ describe("host writers (plan §2.1, §5.10)", () => {
       stops.map((h: { command: string }) => h.command.split(" ").pop()),
     ).toEqual(["stop", "stop-wait"]);
     expect(stops[0].asyncRewake).toBeUndefined();
+    expect(stops[0].timeout).toBe(8);
     expect(stops[1]).toMatchObject({ asyncRewake: true, timeout: 120 });
     expect(written.hooks.UserPromptSubmit[0].hooks[0].command).toContain(
       "prism-hook.mjs",

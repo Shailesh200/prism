@@ -531,7 +531,7 @@ export async function runIndexJob(
   if (cacheDb) {
     try {
       // A partial index keeps the cached rows it did not visit.
-      saveSnapshot(cacheDb.db, snapshot, { prune: !partial });
+      await saveSnapshot(cacheDb.db, snapshot, { prune: !partial });
       emit(options.onProgress, {
         phase: "finalize",
         filesTotal: files.length,

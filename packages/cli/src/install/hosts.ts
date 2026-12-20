@@ -385,7 +385,7 @@ function run(event, payload) {
   const result = spawnSync(NODE, [HOOK, event], {
     input: JSON.stringify(payload),
     encoding: "utf8",
-    timeout: event === "stop" ? 120000 : 8000,
+    timeout: 8000,
   });
   if (result.status !== 0 || !result.stdout.trim()) return {};
   try {

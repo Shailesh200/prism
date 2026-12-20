@@ -5,8 +5,9 @@
  *   prism uninstall [--purge]
  *   prism upgrade
  *
- * The server and plugin pack come from one of two places, and install never
- * runs `npx` or fetches packages:
+ * The server and plugin pack come from one of two places. `install` never
+ * runs `npx` or fetches packages. `upgrade` of an npm install downloads
+ * `@prismapp/cli` first, then re-links:
  * - a built checkout: `--local <checkout>`, or the checkout this CLI runs
  *   from (development);
  * - the `@repo-prism/mcp-server` and `@repo-prism/plugin` packages bundled
@@ -17,7 +18,14 @@ import { existsSync, readFileSync, rmSync } from "node:fs";
 import { homedir } from "node:os";
 import { dirname, join, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
-import { err, ok, PrismErrorCode, prismError } from "@repo-prism/shared";
+import {
+  err,
+  ok,
+  PrismErrorCode,
+  prismError,
+  type PrismError,
+  type Result,
+} from "@repo-prism/shared";
 import {
   readInstallRecord,
   writeInstallRecord,
@@ -382,6 +390,45 @@ export const uninstallCommand: CommandHandler = async (context) => {
   });
 };
 
+export type PublishedCliDownload = {
+  readonly status: number | null;
+  readonly stdout: string;
+  readonly stderr: string;
+};
+
+/** `npm install -g @prismapp/cli@latest`. A checkout upgrade does not call this. */
+export function downloadPublishedCli(
+  run: () => PublishedCliDownload = npmInstallPublishedCli,
+): Result<void, PrismError> {
+  const result = run();
+  if (result.status === 0) return ok(undefined);
+  const detail =
+    `${result.stderr}\n${result.stdout}`
+      .trim()
+      .split("\n")
+      .filter(Boolean)
+      .pop() ?? "npm failed";
+  return err(
+    prismError(
+      PrismErrorCode.IO_ERROR,
+      `Could not download the latest Prism (@prismapp/cli). ${detail}`,
+    ),
+  );
+}
+
+function npmInstallPublishedCli(): PublishedCliDownload {
+  const result = spawnSync(
+    process.platform === "win32" ? "npm.cmd" : "npm",
+    ["install", "-g", "@prismapp/cli@latest"],
+    { encoding: "utf8", timeout: 180_000 },
+  );
+  return {
+    status: result.status,
+    stdout: result.stdout ?? "",
+    stderr: result.stderr ?? "",
+  };
+}
+
 export const upgradeCommand: CommandHandler = async () => {
   const env = process.env;
   const previous = readInstallRecord(env);
@@ -395,9 +442,17 @@ export const upgradeCommand: CommandHandler = async () => {
       ),
     );
   const record = previous.record;
-  const layout = record.source ? sourceLayout(record.source) : defaultLayout();
+  let layout = record.source ? sourceLayout(record.source) : defaultLayout();
   if (typeof layout === "string")
     return err(prismError(PrismErrorCode.NOT_FOUND, layout));
+  if (!layout.source) {
+    const downloaded = downloadPublishedCli();
+    if (!downloaded.ok) return downloaded;
+    const again = packageLayout();
+    if (typeof again === "string")
+      return err(prismError(PrismErrorCode.NOT_FOUND, again));
+    layout = again;
+  }
   const hosts = record.hosts.filter((host): host is InstallHost =>
     INSTALL_HOSTS.includes(host as InstallHost),
   );
@@ -426,6 +481,6 @@ export const upgradeCommand: CommandHandler = async () => {
       source: layout.source,
     },
     human: () =>
-      `Prism ${before} → ${result.record.version} (${layout.source ? `local build from ${layout.source}` : `npm package ${dirname(dirname(layout.bin))}`}); re-linked ${hosts.join(", ")}. The daemon restarts on next use.`,
+      `Prism ${before} → ${result.record.version} (${layout.source ? `local build from ${layout.source}` : "downloaded @prismapp/cli"}); re-linked ${hosts.join(", ")}. The daemon restarts on next use.`,
   });
 };

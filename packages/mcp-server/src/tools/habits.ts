@@ -16,7 +16,6 @@ export const habits = defineTool({
     name: z
       .string()
       .min(1)
-      .max(60)
       .optional()
       .describe("Habit to run; case and spacing are ignored."),
   },

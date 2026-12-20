@@ -44,6 +44,9 @@ export type DaemonStatus = {
 
 export const BUILD_HEADER = "x-prism-build";
 
+/** `callDaemonTool` timed out. The daemon is busy; do not start a second index. */
+export const DAEMON_TIMEOUT = "daemon did not answer in time";
+
 type ClientOptions = {
   readonly env?: NodeJS.ProcessEnv;
   readonly timeoutMs?: number;
@@ -96,7 +99,7 @@ async function request<T>(
   } catch (cause) {
     const reason =
       cause instanceof Error && cause.name === "TimeoutError"
-        ? "daemon did not answer in time"
+        ? DAEMON_TIMEOUT
         : "daemon is not reachable";
     return { kind: "unavailable", reason };
   }

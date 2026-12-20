@@ -681,14 +681,14 @@ export type CustomLensDraft = {
 };
 
 const CustomLensDraftSchema = z.object({
-  name: z.string().trim().min(1).max(60),
-  role: z.string().trim().min(1).max(200),
-  focus: z.string().trim().min(1).max(600),
-  tone: z.string().trim().max(200).optional(),
-  checklist: z.array(z.string().trim().min(1).max(300)).min(1).max(20),
+  name: z.string().trim().min(1),
+  role: z.string().trim().min(1),
+  focus: z.string().trim().min(1),
+  tone: z.string().trim().optional(),
+  checklist: z.array(z.string().trim().min(1)).min(1),
   evidence: z.array(z.enum(LENS_EVIDENCE)).min(1),
-  triggers: z.array(z.string().trim().min(1).max(80)).max(20).optional(),
-  checks: z.array(z.string().trim().min(1)).max(20).optional(),
+  triggers: z.array(z.string().trim().min(1)).optional(),
+  checks: z.array(z.string().trim().min(1)).optional(),
 });
 
 /** CL-5: an unknown check id is refused with the list of valid ones. */

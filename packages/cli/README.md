@@ -72,7 +72,7 @@ Use **1** vs **2** carefully in CI: a typo must not look like a real finding.
 | `prism start` | Install Prism for every agent found on this machine, index this repository and print its map with what to try next |
 | `prism install <claude\|cursor\|codex\|opencode\|all>` | Connect Prism to an agent: MCP server, hooks, skills, and the prepare/receipt rule (`--project`, `--user`, `--local <checkout>`). Clears 1.x data in `~/.prism` once, keeping valid custom lenses |
 | `prism uninstall` | Remove everything `prism install` added (`--purge` also deletes `~/.prism` and this repository's `.prism`) |
-| `prism upgrade` | Re-link the recorded agents to the current build and restart the daemon |
+| `prism upgrade` | Download the latest npm package when Prism was installed from npm, re-link the recorded agents, and restart the daemon |
 
 ### Diagnostics
 

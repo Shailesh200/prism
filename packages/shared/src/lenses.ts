@@ -84,18 +84,18 @@ export type LensFact = z.infer<typeof LensFactSchema>;
 
 export const LensDefinitionSchema = z.object({
   id: LensIdSchema,
-  name: z.string().min(1).max(60),
-  role: z.string().min(1).max(200),
-  focus: z.string().min(1).max(600),
-  tone: z.string().max(200).default(""),
+  name: z.string().min(1),
+  role: z.string().min(1),
+  focus: z.string().min(1),
+  tone: z.string().default(""),
   /** Each item must be provable from Prism data or a command. */
-  checklist: z.array(z.string().min(1).max(300)).max(20),
+  checklist: z.array(z.string().min(1)),
   evidence: z.array(LensEvidenceSchema),
   /**
    * How the host should work while this lens is active. Empty on a custom
    * lens that has not written one; the role and checklist still apply.
    */
-  procedure: z.string().max(2500).default(""),
+  procedure: z.string().default(""),
   enabled: z.boolean().default(true),
   /** True for the Architect / QA / Dev defaults Prism seeded. */
   seededDefault: z.boolean().default(false),
@@ -103,9 +103,9 @@ export const LensDefinitionSchema = z.object({
    * Phrases that choose this lens when they appear in a prompt (plan §5.3,
    * CL-6). Whole-phrase, case-insensitive; never inside code or quotes.
    */
-  triggers: z.array(z.string().min(1).max(80)).max(20).default([]),
+  triggers: z.array(z.string().min(1)).default([]),
   /** Data-backed checks this lens runs (plan §5.3). */
-  checks: z.array(LensCheckIdSchema).max(20).default([]),
+  checks: z.array(LensCheckIdSchema).default([]),
   /** Remembered overrules (CL-2): same check on the same fingerprint → overruled. */
   overrules: z
     .array(

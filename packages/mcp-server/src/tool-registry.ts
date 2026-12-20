@@ -10,13 +10,19 @@
 
 import type { McpServer } from "@modelcontextprotocol/sdk/server/mcp.js";
 import type { PrismWorkspace } from "@repo-prism/core";
-import type { DaemonOutcome } from "@repo-prism/daemon";
-import type { PrismError, Result } from "@repo-prism/shared";
-import { budgetFor, fitToBudget } from "@repo-prism/shared";
+import { DAEMON_TIMEOUT, type DaemonOutcome } from "@repo-prism/daemon";
+import {
+  PrismErrorCode,
+  budgetFor,
+  fitToBudget,
+  prismError,
+  type PrismError,
+  type Result,
+} from "@repo-prism/shared";
 import { reportUsage } from "@repo-prism/shared/pulse";
 import { z, type ZodRawShape } from "zod";
 import { toMcpError, toMcpErrorFromThrown } from "./errors.js";
-import type { WorkspaceSession } from "./session.js";
+import { STILL_INDEXING, type WorkspaceSession } from "./session.js";
 
 /**
  * What a tool gets to work with. The root is here because path arguments have
@@ -111,6 +117,13 @@ export const ALWAYS_LOAD_META = "anthropic/alwaysLoad";
  * Register every tool against the server, each wrapped in the same lifecycle:
  * open the workspace lazily, call Core, translate failure, serialise success.
  */
+/** The daemon did not answer. It is still working, so this process must not index too. */
+export function daemonStillWorking(
+  attached: DaemonOutcome<unknown> | undefined,
+): boolean {
+  return attached?.kind === "unavailable" && attached.reason === DAEMON_TIMEOUT;
+}
+
 export function registerTools(
   server: McpServer,
   session: WorkspaceSession,
@@ -162,6 +175,13 @@ export function registerTools(
           result = { ok: true, value: attached.value };
         } else if (attached?.kind === "error") {
           result = { ok: false, error: attached.error };
+        } else if (daemonStillWorking(attached)) {
+          // The daemon is still in this call. A second index in this process
+          // is what freezes the terminal for the rest of the wait.
+          result = {
+            ok: false,
+            error: prismError(PrismErrorCode.INDEX_REQUIRED, STILL_INDEXING),
+          };
         } else {
           const ready = await session.ready();
           if (!ready.ok) {

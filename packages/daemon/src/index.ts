@@ -2,6 +2,7 @@ export const PACKAGE_NAME = "@repo-prism/daemon" as const;
 
 export {
   BUILD_HEADER,
+  DAEMON_TIMEOUT,
   callDaemonRoute,
   callDaemonTool,
   compareBuildIds,

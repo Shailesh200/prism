@@ -28,6 +28,31 @@ async function tempDir(): Promise<string> {
 }
 
 describe("workspace session (M-026)", () => {
+  it("answers while a long index is still running, then returns the workspace", async () => {
+    const root = await tempDir();
+    let finish: (value: Result<unknown, PrismError>) => void = () => undefined;
+    const index = vi.fn(
+      () =>
+        new Promise<Result<unknown, PrismError>>((resolve) => {
+          finish = resolve;
+        }),
+    );
+    const { workspace } = fakeWorkspace(index);
+    const session = createWorkspaceSession({
+      root,
+      indexWaitMs: 20,
+      openWorkspace: () => ok(workspace),
+    });
+
+    const early = await session.ready();
+    expect(early.ok).toBe(false);
+    if (!early.ok) expect(early.error.code).toBe(PrismErrorCode.INDEX_REQUIRED);
+
+    finish(ok({ files: [] }));
+    const later = await session.ready();
+    expect(later.ok).toBe(true);
+  });
+
   it("indexes once however many tools are called", async () => {
     const root = await tempDir();
     const index = vi.fn(async () => ok({ files: [] }));
