@@ -45,8 +45,8 @@ Lock the Focus Reset on paper: product thesis, owner decisions, cleanup, Prepare
 - [x] Owner approves the program (status → Approved), 2026-10-10
 - [x] Owner accepts ADR-0060 → 0066, or names which stay Proposed (all Accepted; 0066 later superseded)
 - [x] Hero wording confirmed (program §1.1, Q-7). Since replaced (16–17 Oct) by "Your agent's second pair of eyes."
-- [ ] `docs:check` and `check-plan-progress` green
-- [ ] Owner approves the commit; merge to local `main`; row → Verified; what-changed snippet shared
+- [x] `docs:check` and `check-plan-progress` green
+- [x] Owner approves the commit; merge to local `main`; row → Verified; what-changed snippet shared
 
 ## 5. Verification
 
