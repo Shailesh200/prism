@@ -42,6 +42,7 @@ export {
   type UnresolvedDependency,
 } from "./dependency/build.js";
 export {
+  assetImportEdges,
   buildSoftImpactIndex,
   matchGlob,
   softEdgesFromOrigin,

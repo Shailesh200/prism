@@ -135,6 +135,7 @@
       "dependencies": {
         "@repo-prism/graph-engine": "workspace:*",
         "@repo-prism/shared": "workspace:*",
+        "yaml": "^2.9.0",
       },
     },
     "packages/mcp-server": {

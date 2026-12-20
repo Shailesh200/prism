@@ -1,0 +1,6 @@
+include:
+  - local: /ci/templates.yml
+stages: [test]
+unit:
+  stage: test
+  script: echo ok

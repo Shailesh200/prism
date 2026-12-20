@@ -1,8 +1,7 @@
 import { join, resolve } from "node:path";
 import {
   createAnalyzerHost,
-  createNoopPlugin,
-  createTypescriptPlugin,
+  createDefaultPlugins,
   type AnalyzerHost,
 } from "@repo-prism/analyzer";
 import {
@@ -259,7 +258,7 @@ export async function runIndexJob(
   const analyzer =
     options.analyzer ??
     createAnalyzerHost({
-      plugins: [createTypescriptPlugin(), createNoopPlugin()],
+      plugins: createDefaultPlugins(),
     });
 
   const gate0 = assertNotCancelled(options.signal);
@@ -442,7 +441,15 @@ export async function runIndexJob(
 
   for (const entry of entries) {
     const cached = cachedFiles.get(entry.path);
-    if (canReuseCachedFile(entry.contentHash, cached)) {
+    // A row cached before a plugin claimed this file (or under another one)
+    // is stale even when the content is unchanged (M-109).
+    const pluginMoved =
+      (cached?.status === "analyzed" ||
+        cached?.status === "skipped_unsupported") &&
+      cached.pluginId !==
+        (analyzer.registry.resolveForPath(join(rootPath, entry.path))?.id ??
+          null);
+    if (!pluginMoved && canReuseCachedFile(entry.contentHash, cached)) {
       // Refresh hash/status from inventory for skip rows; keep analysis payload.
       reused.push({
         ...cached,

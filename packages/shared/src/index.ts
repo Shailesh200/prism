@@ -324,6 +324,7 @@ export {
   BlastImpactCategorySchema,
   ImpactLaneSchema,
   ImpactConfidenceSchema,
+  ParseConfidenceSchema,
   BlastLaneSummarySchema,
   FileRoleSchema,
   ForwardDependencyItemSchema,
@@ -613,14 +614,12 @@ export {
 } from "./stack.js";
 export {
   isSupportedSourcePath,
-  languageGate,
-  MIN_SUPPORTED_SOURCE_SHARE,
-  repoLanguageSupport,
+  parseConfidenceOf,
   sourceLanguageOf,
   SUPPORTED_SOURCE_EXT,
-  UNSUPPORTED_LANGUAGE_PREFIX,
-  unsupportedLanguageError,
-  type RepoLanguageSupport,
+  TEXT_PLUGIN_ID,
+  withParseConfidence,
+  type ParseConfidence,
 } from "./language-support.js";
 export {
   estimateTokens,

@@ -676,6 +676,40 @@ function mapDiagnostics(
   });
 }
 
+/**
+ * Parse `content` with Oxc as `lang`, tagged as a typescript ParseResult so the
+ * typescript extractors accept it. The SFC plugin (M-109) feeds masked
+ * `.vue` / `.svelte` / `.astro` text through here.
+ */
+export function parseOxcSource(
+  path: string,
+  content: string,
+  lang: NonNullable<ParserOptions["lang"]>,
+): Result<ParseResult, PrismError> {
+  try {
+    const result = parseSync(path, content, { lang });
+    const diagnostics = mapDiagnostics(result.errors ?? []);
+    return ok({
+      pluginId: TYPESCRIPT_PLUGIN_ID,
+      path,
+      ast: {
+        program: result.program,
+        module: result.module,
+        diagnostics,
+      } satisfies OxcAst,
+      diagnostics,
+    });
+  } catch (cause) {
+    return err(
+      prismError(
+        PrismErrorCode.ANALYZER_FAILED,
+        `Oxc parse threw for ${path}`,
+        { path, cause: String(cause) },
+      ),
+    );
+  }
+}
+
 /** Oxc-backed TypeScript / JavaScript / JSX language plugin (M-006). */
 export function createTypescriptPlugin(): LanguagePlugin {
   return {
@@ -710,30 +744,7 @@ export function createTypescriptPlugin(): LanguagePlugin {
         );
       }
 
-      try {
-        const result = parseSync(input.path, input.content, {
-          lang: langForPath(input.path),
-        });
-        const diagnostics = mapDiagnostics(result.errors ?? []);
-        return ok({
-          pluginId: TYPESCRIPT_PLUGIN_ID,
-          path: input.path,
-          ast: {
-            program: result.program,
-            module: result.module,
-            diagnostics,
-          } satisfies OxcAst,
-          diagnostics,
-        });
-      } catch (cause) {
-        return err(
-          prismError(
-            PrismErrorCode.ANALYZER_FAILED,
-            `Oxc parse threw for ${input.path}`,
-            { path: input.path, cause: String(cause) },
-          ),
-        );
-      }
+      return parseOxcSource(input.path, input.content, langForPath(input.path));
     },
     extractSymbols(parseResult) {
       const gate = ensureOwnParse(parseResult);
