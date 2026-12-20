@@ -6,50 +6,289 @@
  * replay benchmark both call this, so the benchmark measures the product.
  */
 
-import { join } from "node:path";
+import { spawnSync } from "node:child_process";
+import { createHash } from "node:crypto";
+import { existsSync, readFileSync } from "node:fs";
+import { dirname, join } from "node:path";
 import {
+  failureIsPreexisting,
   packageRootFor,
   resolveScopedPlan,
   runCheckSteps,
+  verifyRunnerWithTimeout,
   type CheckStepResult,
   type ScopedPlan,
   type VerifyRunner,
 } from "@repo-prism/checks";
 import type { PrismWorkspace } from "@repo-prism/core";
 import {
+  findingsFromReceiptParts,
+  isOperationalPath,
+  isSupportedSourcePath,
   isTestPath,
+  judgeOperational,
+  mergeFindings,
   ok,
+  sourceLanguageOf,
   type ChangeReceipt,
+  type NotProvenReason,
   type PrismError,
   type ReceiptFlag,
-  type ReceiptLensLine,
   type Result,
 } from "@repo-prism/shared";
+import {
+  applyDefaultProcedures,
+  DEFAULT_LENSES,
+  readLensStore,
+} from "@repo-prism/shared/lens-store";
+import { withBaselineCopy } from "./baseline.js";
+import { evaluateLensChecks, gatherLensSignals } from "./lens-checks.js";
+import {
+  proofCandidates,
+  selectProof,
+  type ProofCandidates,
+} from "./receipt-proof.js";
 
 /** Dirty files a receipt looks at; the rest are counted, not analysed. */
 export const RECEIPT_FILE_CAP = 25;
+
+/** How long a receipt waits to index a file git sees and the index does not (J-09). */
+const UNSEEN_INDEX_MS = 2_000;
+
+async function indexUnseenPaths(
+  workspace: PrismWorkspace,
+  paths: readonly string[],
+): Promise<boolean> {
+  let timer: ReturnType<typeof setTimeout> | undefined;
+  try {
+    const indexed = await Promise.race([
+      workspace.index({ changedPaths: paths }),
+      new Promise<null>((resolve) => {
+        timer = setTimeout(() => resolve(null), UNSEEN_INDEX_MS);
+      }),
+    ]);
+    return indexed !== null && indexed.ok;
+  } catch {
+    return false;
+  } finally {
+    if (timer) clearTimeout(timer);
+  }
+}
 /** Test files handed to a scoped runner in one call. */
 export const RECEIPT_TEST_CAP = 60;
 /** Blast risk at or above this is flagged (Blast "High", Q-023). */
 export const HIGH_BLAST_RISK = 60;
+/** Each check command is killed after this long (plan §5.7). */
+export const RECEIPT_CHECK_TIMEOUT_MS = 60_000;
+/**
+ * All checks of one receipt, baseline reruns included, stop this long after
+ * they start (plan §5.7; round 5 made it hard and 95 s). It sits under the
+ * stop-wait hook's 110 s wait (`STOP_WAIT_MS` in plugin/hooks/prism-hook.mjs)
+ * with room for the structural receipt and the wake, so the agent always
+ * gets a final verdict; a check cut short reads `timeout`.
+ */
+export const RECEIPT_TOTAL_TIMEOUT_MS = 95_000;
+
+/**
+ * A runner that never runs past `deadline` (round 5): each step's own limit
+ * is clipped to the time left, and a step with no time left is not started.
+ * Before, the total was only checked between packages, so one package's
+ * typecheck, lint and test could each still take their full 60 s (B3: four
+ * receipts ran their checks for 109-143 s against a 120 s "limit").
+ */
+export function deadlineRunner(
+  deadline: number,
+  stepMs: number,
+  now: () => number,
+  runner: (timeoutMs: number) => VerifyRunner,
+): VerifyRunner {
+  return async (cwd, step) => {
+    const left = deadline - now();
+    if (left <= 0) {
+      return {
+        ok: false,
+        timedOut: true,
+        output: "not run: the receipt's total time limit was reached",
+      };
+    }
+    return runner(Math.min(stepMs, left))(cwd, step);
+  };
+}
 
 const SOURCE_FILE = /\.(tsx?|jsx?|mts|cts|mjs|cjs)$/i;
 
+/**
+ * True when `path`'s folder already held tracked files at HEAD. A file in a
+ * brand-new folder (a new benchmark package's `package.json`, say) governs
+ * only code this change adds, so it cannot have a high blast on existing
+ * code. Without a HEAD (or outside git) the answer is "yes, it existed", so
+ * the flag is kept.
+ */
+export function folderExistedAtHead(root: string, path: string): boolean {
+  const folder = dirname(path);
+  if (folder === "." || folder === "") return true;
+  const listed = spawnSync(
+    "git",
+    ["ls-tree", "--name-only", "HEAD", "--", `${folder}/`],
+    { cwd: root, encoding: "utf8" },
+  );
+  if (listed.status !== 0) return true;
+  return listed.stdout.trim() !== "";
+}
+
 export type BuildReceiptOptions = {
   readonly preExistingChanges?: readonly string[];
-  /** False → analyse only, run nothing (`testMode: "skipped"`). */
+  /** Review these paths instead of the working-tree diff. */
+  readonly sessionPaths?: readonly string[];
+  /** False → analyse only, run nothing (`not_proven(skipped_offline)`). */
   readonly runChecks?: boolean;
   /** Injectable for tests and the benchmark. */
   readonly run?: VerifyRunner;
   readonly now?: () => number;
   /** Re-index first so working-tree edits are seen (default true). */
   readonly reindex?: boolean;
+  /**
+   * Re-run failed checks without the session's edits to tell caused from
+   * already-failing (default true, M-092). False marks every failure
+   * `unknown`, which still blocks.
+   */
+  readonly baseline?: boolean;
+  readonly sessionId?: string;
+  readonly env?: NodeJS.ProcessEnv;
+  readonly checkTimeoutMs?: number;
+  readonly totalTimeoutMs?: number;
+  /**
+   * Aborted when a newer change in the workspace starts its checks (round 2):
+   * the running commands are killed and the receipt ends `superseded`.
+   */
+  readonly signal?: AbortSignal;
 };
 
-export async function buildChangeReceipt(
+/**
+ * What the structural pass found and what the checks pass still has to run.
+ * The daemon returns `receipt` at once and runs `plan` in the background.
+ */
+export type StructuralReceipt = {
+  readonly receipt: ChangeReceipt;
+  readonly plan: CheckPlan | null;
+};
+
+export type CheckPlan = {
+  readonly root: string;
+  /** Analysed files (capped). */
+  readonly files: readonly string[];
+  /** Every session path, for the baseline run. */
+  readonly sessionPaths: readonly string[];
+  readonly tests: readonly string[];
+  readonly sourcesWithoutTests: readonly string[];
+  /** Checks that could prove the change, for the settled receipt (P11). */
+  readonly proofCandidates: ProofCandidates | null;
+};
+
+/**
+ * Hash of the session's changed paths and their current bytes. Same session
+ * edits, same hash: a repeated stop gets the stored receipt (R-C3).
+ */
+export function sessionDiffHash(
+  root: string,
+  sessionPaths: readonly string[],
+): string {
+  const hash = createHash("sha256");
+  for (const path of [...sessionPaths].sort()) {
+    hash.update(path);
+    hash.update("\0");
+    const full = join(root, path);
+    hash.update(
+      existsSync(full)
+        ? createHash("sha256").update(readFileSync(full)).digest("hex")
+        : "deleted",
+    );
+    hash.update("\n");
+  }
+  return hash.digest("hex");
+}
+
+export function receiptIdFor(
+  sessionId: string | undefined,
+  diffHash: string,
+): string {
+  return createHash("sha256")
+    .update(`${sessionId ?? ""}\0${diffHash}`)
+    .digest("hex")
+    .slice(0, 16);
+}
+
+/** Changed paths in a language Prism 2.0 does not analyse (§4.6). */
+export function unsupportedPaths(paths: readonly string[]): string[] {
+  return paths.filter((path) => {
+    const language = sourceLanguageOf(path);
+    return language !== null && !isSupportedSourcePath(path);
+  });
+}
+
+export type VerdictInput = {
+  readonly checks: readonly ChangeReceipt["checks"][number][];
+  readonly checksState: ChangeReceipt["checksState"];
+  readonly testMode: ChangeReceipt["testMode"];
+  /** Analysed TS/JS files the session changed. */
+  readonly supportedChanged: number;
+  readonly unsupported: number;
+  readonly selectedTests: number;
+  readonly sourcesWithoutTests: number;
+  readonly missingDependencies: boolean;
+};
+
+/**
+ * The verdict and, when not proven, the one reason (plan §5.7). Never
+ * "unknown": every path through here names a verdict and a reason.
+ */
+export function receiptVerdict(input: VerdictInput): {
+  readonly verdict: ChangeReceipt["verdict"];
+  readonly reason?: NotProvenReason;
+} {
+  const blocking = input.checks.some(
+    (c) => c.status === "failed" && c.cause !== "already-failing",
+  );
+  if (blocking) return { verdict: "failed" };
+  if (input.supportedChanged === 0 && input.unsupported > 0) {
+    return { verdict: "not_proven", reason: "unsupported_language" };
+  }
+  const notProven = (reason: NotProvenReason) =>
+    ({ verdict: "not_proven", reason }) as const;
+  if (input.selectedTests > 0) {
+    const testsPassed = input.checks.some(
+      (c) => isTestCheck(c.name) && c.status === "passed",
+    );
+    if (input.missingDependencies) return notProven("no_node_modules");
+    if (input.checksState === "pending") return notProven("still_running");
+    if (input.checks.some((c) => c.status === "timeout")) {
+      return notProven("timeout");
+    }
+    if (input.checksState === "skipped") return notProven("skipped_offline");
+    if (!testsPassed) {
+      if (
+        input.checks.some(
+          (c) => isTestCheck(c.name) && c.cause === "already-failing",
+        )
+      ) {
+        return notProven("already_failing");
+      }
+      return notProven("unknown_runner");
+    }
+  }
+  if (input.sourcesWithoutTests > 0) return notProven("untested");
+  if (input.unsupported > 0) return notProven("unsupported_language");
+  return { verdict: "proven" };
+}
+
+/**
+ * The structural pass: what changed, what depends on it, which tests reach
+ * it. Fast (no command runs), so the stop hook can show it at once.
+ */
+export async function buildStructuralReceipt(
   workspace: PrismWorkspace,
   options: BuildReceiptOptions = {},
-): Promise<Result<ChangeReceipt, PrismError>> {
+): Promise<Result<StructuralReceipt, PrismError>> {
   const now = options.now ?? Date.now;
   const started = now();
   if (options.reindex !== false) {
@@ -57,39 +296,74 @@ export async function buildChangeReceipt(
     if (!indexed.ok) return indexed;
   }
 
-  const guard = await workspace.guardSession(
-    options.preExistingChanges
-      ? { preExistingChanges: options.preExistingChanges }
-      : undefined,
-  );
+  const guardInput =
+    options.preExistingChanges || options.sessionPaths
+      ? {
+          ...(options.preExistingChanges
+            ? { preExistingChanges: options.preExistingChanges }
+            : {}),
+          ...(options.sessionPaths
+            ? { sessionPaths: options.sessionPaths }
+            : {}),
+        }
+      : undefined;
+  let guard = await workspace.guardSession(guardInput);
   if (!guard.ok) return guard;
-
-  const files = guard.value.files.slice(0, RECEIPT_FILE_CAP);
-  if (files.length === 0) {
-    return ok({
-      generatedAt: new Date().toISOString(),
-      verdict: "clean",
-      touched: { files: [], totalFiles: 0, dependents: 0, truncated: false },
-      checks: [],
-      testMode: "none",
-      testFiles: [],
-      notProven: [],
-      flags: [],
-      durationMs: Math.max(0, now() - started),
-    });
+  // J-09: a file git sees and the index does not is dropped from `files`
+  // (blast NOT_FOUND). An immediate stop then has supportedChanged 0 and
+  // says SHIP. Index those files now. If that fails or times out, the
+  // verdict below is NOT PROVEN (checks still running), never SHIP.
+  const unseenSources = (): string[] => {
+    const current = guard;
+    if (!current.ok) return [];
+    return current.value.sessionPaths.filter(
+      (p) =>
+        isSupportedSourcePath(p) &&
+        !isTestPath(p) &&
+        !current.value.files.some((f) => f.path === p),
+    );
+  };
+  let indexIncomplete = false;
+  const missed = unseenSources();
+  if (missed.length > 0) {
+    const indexed = await indexUnseenPaths(workspace, missed);
+    if (!indexed) {
+      indexIncomplete = true;
+    } else {
+      guard = await workspace.guardSession(guardInput);
+      if (!guard.ok) return guard;
+      if (unseenSources().length > 0) indexIncomplete = true;
+    }
   }
+
+  if (!guard.ok) return guard;
+  const root = workspace.rootPath;
+  const sessionPaths = guard.value.sessionPaths;
+  const diffHash = sessionDiffHash(root, sessionPaths);
+  const id = receiptIdFor(options.sessionId, diffHash);
+  const unsupported = unsupportedPaths(sessionPaths);
+  const files = guard.value.files.slice(0, RECEIPT_FILE_CAP);
 
   const dependents = new Set<string>();
   const testFiles = new Set<string>();
   const sourcesWithoutTests: string[] = [];
+  const reachedBySource = new Map<string, readonly string[]>();
   const flags: ReceiptFlag[] = [];
-  const touched = new Set(files.map((f) => f.path));
+  // Every changed path, new and deleted ones too: the ranked files above are
+  // only those the index knows (website round: 1 of 7 files listed).
+  const ranked = new Set(guard.value.files.map((f) => f.path));
+  const allTouched = [
+    ...guard.value.files.map((f) => f.path),
+    // Unsupported languages are listed (and counted) on their own.
+    ...sessionPaths.filter((p) => !ranked.has(p) && !unsupported.includes(p)),
+  ];
+  const touched = new Set(allTouched);
 
   for (const file of files) {
     for (const flag of file.flags) {
       flags.push({ path: file.path, kind: flag.kind, detail: flag.detail });
     }
-    if (file.risk >= HIGH_BLAST_RISK) {
+    if (file.risk >= HIGH_BLAST_RISK && folderExistedAtHead(root, file.path)) {
       flags.push({
         path: file.path,
         kind: "high-blast",
@@ -112,64 +386,380 @@ export async function buildChangeReceipt(
     for (const test of reached) testFiles.add(test);
     if (reached.length === 0 && SOURCE_FILE.test(file.path)) {
       sourcesWithoutTests.push(file.path);
+    } else if (reached.length > 0) {
+      reachedBySource.set(file.path, reached);
     }
   }
 
   const selectedTests = [...testFiles].sort().slice(0, RECEIPT_TEST_CAP);
-  let checks: CheckStepResult[] = [];
-  let testMode: ChangeReceipt["testMode"] = "skipped";
-  if (options.runChecks !== false) {
-    const run = await runPackageChecks(
-      workspace.rootPath,
-      files.map((f) => f.path),
-      selectedTests,
-      options,
-      now,
-    );
-    checks = run.checks;
-    testMode = run.testMode;
-  }
+  const changedPaths = files.map((f) => f.path);
+  const missingDependencies =
+    selectedTests.length > 0 &&
+    packagesWithoutDependencies(root, [...changedPaths, ...selectedTests])
+      .length > 0;
+  const runnable = files.length > 0 && !missingDependencies;
+  const checksState: ChangeReceipt["checksState"] =
+    runnable && options.runChecks !== false ? "pending" : "skipped";
+  const decided = receiptVerdict({
+    checks: [],
+    checksState,
+    testMode: "skipped",
+    supportedChanged: files.length,
+    unsupported: unsupported.length,
+    selectedTests: selectedTests.length,
+    sourcesWithoutTests: sourcesWithoutTests.length,
+    missingDependencies,
+  });
+  const verdict = indexIncomplete ? "not_proven" : decided.verdict;
+  const reason = indexIncomplete ? "still_running" : decided.reason;
 
-  const failed = checks.some((c) => c.status === "failed");
+  const receipt: ChangeReceipt = {
+    id,
+    diffHash,
+    generatedAt: new Date().toISOString(),
+    verdict,
+    ...(reason ? { reason } : {}),
+    checksState,
+    touched: {
+      files: allTouched.slice(0, RECEIPT_FILE_CAP),
+      totalFiles: allTouched.length,
+      dependents: dependents.size,
+      truncated: allTouched.length > RECEIPT_FILE_CAP,
+    },
+    checks: [],
+    testMode: files.length === 0 ? "none" : "skipped",
+    testFiles: selectedTests,
+    notProven: notProvenRows(sourcesWithoutTests, [], reason),
+    unsupported,
+    flags,
+    ...(options.sessionId ? { sessionId: options.sessionId } : {}),
+    durationMs: Math.max(0, Math.round(now() - started)),
+  };
+  const lensFindings = await lensFindingsFor(
+    workspace,
+    receipt,
+    options.env ?? process.env,
+  );
+  if (lensFindings) {
+    receipt.lensFindings = lensFindings;
+    receipt.durationMs = Math.max(0, Math.round(now() - started));
+  }
+  receipt.findings = findingsFromReceiptParts({
+    flags: receipt.flags,
+    lensFindings: receipt.lensFindings,
+  });
+  const candidates =
+    verdict === "not_proven" || checksState === "pending"
+      ? proofCandidates(workspace, reachedBySource, sourcesWithoutTests)
+      : null;
+  const proof = selectProof(candidates, receipt, root, options.env);
+  if (proof) receipt.proof = proof;
+  return ok({
+    receipt: withOperationalJudgment(receipt, root, sessionPaths),
+    plan:
+      checksState === "pending"
+        ? {
+            root,
+            files: changedPaths,
+            sessionPaths,
+            tests: selectedTests,
+            sourcesWithoutTests,
+            proofCandidates: candidates,
+          }
+        : null,
+  });
+}
+
+/**
+ * The checks pass: run the scoped commands, tell caused failures from ones
+ * already there, and settle the verdict. Each command stops at 60 s and the
+ * whole pass, baseline included, at 95 s; a stopped check reads `timeout`,
+ * never a hang.
+ */
+export async function completeReceipt(
+  structural: StructuralReceipt,
+  options: BuildReceiptOptions = {},
+): Promise<ChangeReceipt> {
+  const { receipt, plan } = structural;
+  if (!plan) return receipt;
+  const now = options.now ?? Date.now;
+  const started = now();
+  const deadline =
+    started + (options.totalTimeoutMs ?? RECEIPT_TOTAL_TIMEOUT_MS);
+  // One hard deadline for the checks and the baseline reruns after them.
+  const run = deadlineRunner(
+    deadline,
+    options.checkTimeoutMs ?? RECEIPT_CHECK_TIMEOUT_MS,
+    now,
+    (timeoutMs) =>
+      options.run ?? verifyRunnerWithTimeout(timeoutMs, options.signal),
+  );
+  const packageRun = await runPackageChecks(
+    plan.root,
+    plan.files,
+    plan.tests,
+    run,
+    now,
+    deadline,
+  );
+  if (options.signal?.aborted) {
+    return {
+      ...receipt,
+      checksState: "done",
+      verdict: "not_proven",
+      reason: "superseded",
+      durationMs: now() - started,
+    };
+  }
+  const causes =
+    options.baseline === false
+      ? new Map<PackageCheck, Cause>()
+      : await classifyFailures(
+          plan.root,
+          plan.sessionPaths,
+          packageRun.checks,
+          run,
+          options,
+          now,
+        );
+  const checks: ChangeReceipt["checks"] = packageRun.checks.map((check) => {
+    const { signature: _signature, ...rest } = check.result;
+    const failedCheck = rest.status === "failed";
+    return {
+      ...rest,
+      durationMs: Math.round(rest.durationMs),
+      ...(failedCheck ? { cause: causes.get(check) ?? "unknown" } : {}),
+    };
+  });
+  const { verdict, reason } = receiptVerdict({
+    checks,
+    checksState: "done",
+    testMode: packageRun.testMode,
+    supportedChanged: plan.files.length,
+    unsupported: receipt.unsupported.length,
+    selectedTests: plan.tests.length,
+    sourcesWithoutTests: plan.sourcesWithoutTests.length,
+    missingDependencies: false,
+  });
   const testsRan = checks.some(
     (c) => isTestCheck(c.name) && c.status === "passed",
   );
-  const notProven = sourcesWithoutTests.map((path) => ({
+  const { reason: _previous, proof: _staleProof, ...base } = receipt;
+  const lensFindings = base.lensFindings
+    ? settleRunFindings(base.lensFindings)
+    : undefined;
+  const settled = {
+    ...base,
+    ...(lensFindings ? { lensFindings } : {}),
+    generatedAt: new Date().toISOString(),
+    verdict,
+    ...(reason ? { reason } : {}),
+    checksState: "done" as const,
+    checks,
+    testMode: packageRun.testMode,
+    notProven: notProvenRows(
+      plan.sourcesWithoutTests,
+      testsRan ? [] : plan.files,
+      reason,
+    ),
+    durationMs: receipt.durationMs + Math.max(0, Math.round(now() - started)),
+  };
+  const proof = selectProof(
+    plan.proofCandidates,
+    settled,
+    plan.root,
+    options.env,
+  );
+  return withOperationalJudgment(
+    {
+      ...settled,
+      findings: findingsFromReceiptParts({
+        flags: settled.flags,
+        lensFindings: settled.lensFindings,
+      }),
+      ...(proof ? { proof } : {}),
+    },
+    plan.root,
+    plan.sessionPaths,
+  );
+}
+
+/**
+ * A high judgment is a wrong result, so the receipt is not SHIP even when
+ * every test passed. Tests do not read a workflow or a Vercel command.
+ */
+function withOperationalJudgment(
+  receipt: ChangeReceipt,
+  root: string,
+  paths: readonly string[],
+): ChangeReceipt {
+  const judgments = [];
+  for (const path of paths) {
+    if (!isOperationalPath(path)) continue;
+    const abs = join(root, path);
+    if (!existsSync(abs)) continue;
+    let text = "";
+    try {
+      text = readFileSync(abs, "utf8");
+    } catch {
+      continue;
+    }
+    judgments.push(...judgeOperational(path, text));
+  }
+  if (judgments.length === 0) return receipt;
+  const findings = mergeFindings([...(receipt.findings ?? []), ...judgments]);
+  const blocking = judgments.some((item) => item.riskIfSkipped === "high");
+  if (
+    !blocking ||
+    receipt.verdict === "failed" ||
+    receipt.reason === "superseded"
+  ) {
+    return { ...receipt, findings };
+  }
+  const { proof: _proof, ...rest } = receipt;
+  return {
+    ...rest,
+    findings,
+    verdict: "not_proven",
+    reason: "wrong_result",
+    notProven: [
+      ...receipt.notProven,
+      ...judgments
+        .filter((item) => item.riskIfSkipped === "high")
+        .map((item) => ({ path: item.where, reason: item.what })),
+    ],
+  };
+}
+
+/** Once the checks ran, "tests reach it but were not run" no longer holds. */
+function settleRunFindings(
+  findings: NonNullable<ChangeReceipt["lensFindings"]>,
+): NonNullable<ChangeReceipt["lensFindings"]> {
+  return findings.map((finding) =>
+    finding.check === "test_reaches_but_not_run" && finding.status !== "pass"
+      ? {
+          lens: finding.lens,
+          check: finding.check,
+          status: "pass",
+          evidence: [],
+        }
+      : finding,
+  );
+}
+
+/**
+ * Data-backed lens checks for the structural receipt (plan §5.3). Reads the
+ * global lens definitions; a repo with none yet uses the shipped three.
+ */
+async function lensFindingsFor(
+  workspace: PrismWorkspace,
+  receipt: ChangeReceipt,
+  env: NodeJS.ProcessEnv,
+): Promise<ChangeReceipt["lensFindings"]> {
+  if (receipt.touched.files.length === 0) return undefined;
+  const store = await readLensStore(workspace.rootPath, env);
+  const lenses = applyDefaultProcedures(
+    store.lenses.length > 0 ? store.lenses : DEFAULT_LENSES,
+  );
+  const signals = gatherLensSignals(workspace, receipt.touched.files);
+  return evaluateLensChecks(lenses, receipt, signals);
+}
+
+/** Structural pass, then (unless `runChecks: false`) the checks, waited on. */
+export async function buildChangeReceipt(
+  workspace: PrismWorkspace,
+  options: BuildReceiptOptions = {},
+): Promise<Result<ChangeReceipt, PrismError>> {
+  const structural = await buildStructuralReceipt(workspace, options);
+  if (!structural.ok) return structural;
+  return ok(await completeReceipt(structural.value, options));
+}
+
+const REASON_TEXT: Partial<Record<NotProvenReason, string>> = {
+  no_node_modules: "dependencies are not installed, so its tests did not run",
+  unknown_runner: "its tests did not run",
+  skipped_offline: "checks were not asked for (offline or turned off)",
+  still_running: "its tests are still running",
+  timeout: "its tests timed out",
+  already_failing: "its tests were already failing",
+  superseded: "a newer change replaced it before its tests finished",
+  no_session: "no session start was recorded, so this change was not proven",
+  wrong_result: "a command in this change does the opposite of what it is for",
+};
+
+function notProvenRows(
+  sourcesWithoutTests: readonly string[],
+  testedButNotRun: readonly string[],
+  reason: NotProvenReason | undefined,
+): ChangeReceipt["notProven"] {
+  const rows = sourcesWithoutTests.map((path) => ({
     path,
     reason: "no test reaches it",
   }));
-  if (!testsRan && !failed && selectedTests.length > 0) {
-    for (const path of files.map((f) => f.path)) {
-      if (!isTestPath(path) && SOURCE_FILE.test(path)) {
-        if (!sourcesWithoutTests.includes(path)) {
-          notProven.push({ path, reason: "its tests did not run" });
-        }
-      }
+  const text = reason ? REASON_TEXT[reason] : undefined;
+  if (!text) return rows;
+  const listed = new Set(sourcesWithoutTests);
+  for (const path of testedButNotRun) {
+    if (!isTestPath(path) && SOURCE_FILE.test(path) && !listed.has(path)) {
+      rows.push({ path, reason: text });
     }
   }
+  return rows;
+}
 
-  const verdict: ChangeReceipt["verdict"] = failed
-    ? "failed"
-    : notProven.length > 0
-      ? "unproven"
-      : "proven";
+/**
+ * Packages (by root) that hold tests or changes, declare dependencies, and
+ * have no `node_modules` — neither their own nor the workspace root's. Their
+ * tests cannot run, so the receipt says `no_node_modules` at once instead of
+ * waiting for a runner to fail (RE-2).
+ */
+export function packagesWithoutDependencies(
+  root: string,
+  paths: readonly string[],
+): string[] {
+  if (dependenciesInstalled(root)) return [];
+  const missing = new Set<string>();
+  for (const path of paths) {
+    const pkg = packageRootFor(root, path);
+    const dir = pkg ? join(root, pkg) : root;
+    if (dependenciesInstalled(dir)) continue;
+    if (declaresDependencies(dir) || declaresDependencies(root)) {
+      missing.add(pkg);
+    }
+  }
+  return [...missing].sort();
+}
 
-  return ok({
-    generatedAt: new Date().toISOString(),
-    verdict,
-    touched: {
-      files: files.map((f) => f.path),
-      totalFiles: guard.value.files.length,
-      dependents: dependents.size,
-      truncated:
-        guard.value.truncated || guard.value.files.length > files.length,
-    },
-    checks: checks.map((c) => ({ ...c, durationMs: Math.round(c.durationMs) })),
-    testMode,
-    testFiles: selectedTests,
-    notProven,
-    flags,
-    durationMs: Math.max(0, Math.round(now() - started)),
+/**
+ * Installed dependencies: a `node_modules` folder, or a Yarn Plug'n'Play
+ * map (`.pnp.cjs` / `.pnp.js`), which installs without one.
+ */
+function dependenciesInstalled(dir: string): boolean {
+  return ["node_modules", ".pnp.cjs", ".pnp.js"].some((name) =>
+    existsSync(join(dir, name)),
+  );
+}
+
+function declaresDependencies(dir: string): boolean {
+  const path = join(dir, "package.json");
+  if (!existsSync(path)) return false;
+  let manifest: Record<string, unknown>;
+  try {
+    manifest = JSON.parse(readFileSync(path, "utf8")) as Record<
+      string,
+      unknown
+    >;
+  } catch {
+    // An unreadable manifest declares nothing we can install.
+    return false;
+  }
+  return ["dependencies", "devDependencies"].some((key) => {
+    const block = manifest[key];
+    return (
+      block !== null &&
+      typeof block === "object" &&
+      Object.keys(block as object).length > 0
+    );
   });
 }
 
@@ -185,9 +775,10 @@ async function runPackageChecks(
   root: string,
   touched: readonly string[],
   tests: readonly string[],
-  options: BuildReceiptOptions,
+  run: VerifyRunner,
   now: () => number,
-): Promise<{ checks: CheckStepResult[]; testMode: ChangeReceipt["testMode"] }> {
+  deadline: number,
+): Promise<{ checks: PackageCheck[]; testMode: ChangeReceipt["testMode"] }> {
   const groups = new Map<string, string[]>();
   for (const path of touched) {
     const pkg = packageRootFor(root, path);
@@ -200,21 +791,33 @@ async function runPackageChecks(
     groups.set(pkg, list);
   }
 
-  const checks: CheckStepResult[] = [];
+  const checks: PackageCheck[] = [];
   const modes = new Set<ScopedPlan["testMode"]>();
   const keys = [...groups.keys()].sort();
   for (const pkg of keys.slice(0, RECEIPT_PACKAGE_CAP)) {
     const cwd = pkg ? join(root, pkg) : root;
-    const scoped = await resolveScopedPlan(cwd, groups.get(pkg) ?? []);
+    const tests = groups.get(pkg) ?? [];
+    const scoped = await resolveScopedPlan(cwd, tests);
     modes.add(scoped.testMode);
-    const results = await runCheckSteps(
-      cwd,
-      scoped.plan.steps,
-      options.run,
-      now,
-    );
+    const results =
+      now() < deadline
+        ? await runCheckSteps(cwd, scoped.plan.steps, run, now)
+        : scoped.plan.steps.map(
+            (step): CheckStepResult => ({
+              name: step.name,
+              status: "timeout",
+              detail: "not run: the receipt's total time limit was reached",
+              durationMs: 0,
+            }),
+          );
     for (const result of results) {
-      checks.push(pkg ? { ...result, name: `${pkg}: ${result.name}` } : result);
+      checks.push({
+        pkg,
+        cwd,
+        tests,
+        step: result.name,
+        result: pkg ? { ...result, name: `${pkg}: ${result.name}` } : result,
+      });
     }
   }
   const testMode: ChangeReceipt["testMode"] = modes.has("scoped")
@@ -225,76 +828,87 @@ async function runPackageChecks(
   return { checks, testMode };
 }
 
+type PackageCheck = {
+  readonly pkg: string;
+  readonly cwd: string;
+  /** Test files for this package, relative to `cwd`. */
+  readonly tests: readonly string[];
+  readonly step: string;
+  readonly result: CheckStepResult;
+};
+
+type Cause = NonNullable<ChangeReceipt["checks"][number]["cause"]>;
+
+/**
+ * Re-run each failed check with the session's edits put back, in a
+ * throwaway copy, and say whether the change caused the failure (M-092).
+ * One baseline pass covers every failed package.
+ */
+async function classifyFailures(
+  root: string,
+  sessionPaths: readonly string[],
+  checks: readonly PackageCheck[],
+  run: VerifyRunner,
+  options: BuildReceiptOptions,
+  now: () => number,
+): Promise<Map<PackageCheck, Cause>> {
+  const failed = checks.filter((c) => c.result.status === "failed");
+  const causes = new Map<PackageCheck, Cause>();
+  if (failed.length === 0) return causes;
+  const byPkg = new Map<string, PackageCheck[]>();
+  for (const check of failed) {
+    byPkg.set(check.pkg, [...(byPkg.get(check.pkg) ?? []), check]);
+  }
+  const baseline = await withBaselineCopy(
+    root,
+    sessionPaths,
+    async (copyRoot) => {
+      const out = new Map<PackageCheck, CheckStepResult | "no-tests">();
+      for (const group of byPkg.values()) {
+        const { pkg, tests } = group[0]!;
+        const cwd = pkg ? join(copyRoot, pkg) : copyRoot;
+        const existing = tests.filter((t) => existsSync(join(cwd, t)));
+        const scoped = await resolveScopedPlan(cwd, existing);
+        const names = new Set(group.map((c) => c.step));
+        const steps = scoped.plan.steps.filter((s) => names.has(s.name));
+        const results = await runCheckSteps(cwd, steps, run, now);
+        for (const check of group) {
+          const hit = results.find((r) => r.name === check.step);
+          if (hit) out.set(check, hit);
+          else if (check.step === "test" && existing.length === 0) {
+            out.set(check, "no-tests");
+          }
+        }
+      }
+      return out;
+    },
+    options.env,
+  );
+  for (const check of failed) {
+    const before = baseline?.get(check);
+    if (before === "no-tests") causes.set(check, "caused");
+    else if (!before) causes.set(check, "unknown");
+    else if (before.status === "passed") causes.set(check, "caused");
+    else if (
+      before.status === "failed" &&
+      before.signature &&
+      check.result.signature &&
+      failureIsPreexisting(before.signature, check.result.signature)
+    ) {
+      causes.set(check, "already-failing");
+    } else if (before.status === "failed") causes.set(check, "caused");
+    else causes.set(check, "unknown");
+  }
+  return causes;
+}
+
 function isTestCheck(name: string): boolean {
   return name === "test" || name.endsWith(": test");
 }
 
-function plural(n: number, one: string, many = `${one}s`): string {
-  return `${n} ${n === 1 ? one : many}`;
-}
-
-/** Five seconds to read. Plain text, safe for a terminal and a chat. */
-export function renderReceipt(
-  receipt: ChangeReceipt,
-  lenses: readonly ReceiptLensLine[] = receipt.lenses ?? [],
-): string {
-  if (receipt.verdict === "clean") return "Prism · nothing changed";
-  const pad = (label: string): string => label.padEnd(11, " ");
-  const lines = ["Prism · change receipt"];
-  const more = receipt.touched.truncated ? "+" : "";
-  lines.push(
-    `${pad("Touched")} ${plural(receipt.touched.totalFiles, "file")}${more} · ${plural(receipt.touched.dependents, "dependent")}`,
-  );
-
-  const passed = receipt.checks.filter((c) => c.status === "passed");
-  const failed = receipt.checks.filter((c) => c.status === "failed");
-  const provenParts = passed.map((c) =>
-    isTestCheck(c.name) && receipt.testMode === "scoped"
-      ? `${plural(receipt.testFiles.length, "scoped test file")} ✓`
-      : `${c.name} ✓`,
-  );
-  if (receipt.testMode === "skipped") provenParts.push("checks not run");
-  if (provenParts.length > 0) {
-    lines.push(`${pad("Proven")} ${provenParts.join(" · ")}`);
-  }
-  for (const check of failed) {
-    lines.push(`${pad("Failed")} ${check.name} ✗ ${check.detail}`.trimEnd());
-  }
-  for (const item of receipt.notProven.slice(0, 5)) {
-    lines.push(`${pad("Not proven")} ${item.path} — ${item.reason}`);
-  }
-  if (receipt.notProven.length > 5) {
-    lines.push(`${pad("")} …and ${receipt.notProven.length - 5} more`);
-  }
-  for (const flag of receipt.flags.slice(0, 4)) {
-    lines.push(`${pad("Flag")} ${flag.kind}: ${flag.path} — ${flag.detail}`);
-  }
-  if (lenses.length > 0) {
-    const mark = { pass: "✓", concern: "△", fail: "✗" } as const;
-    lines.push(
-      `${pad("Lenses")} ${lenses
-        .map(
-          (l) =>
-            `${l.lens} ${mark[l.verdict]}${l.summary ? ` ${l.summary}` : ""}`,
-        )
-        .join(" · ")}`,
-    );
-  }
-  return lines.join("\n");
-}
-
-/** What the agent must act on, or null when there is nothing to fix. */
-export function receiptFeedback(receipt: ChangeReceipt): string | null {
-  const failed = receipt.checks.filter((c) => c.status === "failed");
-  if (failed.length === 0) return null;
-  const lines = [
-    "Prism ran the checks this change reaches and they failed. Fix these before finishing:",
-    ...failed.map((c) => `- ${c.name}: ${c.detail}`),
-  ];
-  if (receipt.testMode === "scoped" && receipt.testFiles.length > 0) {
-    lines.push(
-      `Scoped tests: ${receipt.testFiles.slice(0, 10).join(", ")}${receipt.testFiles.length > 10 ? ", …" : ""}`,
-    );
-  }
-  return lines.join("\n");
-}
+export {
+  receiptFeedback,
+  renderReceipt,
+  renderReceiptMarkdown,
+  renderReceiptSvg,
+} from "@repo-prism/shared";

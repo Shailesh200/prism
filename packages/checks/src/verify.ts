@@ -14,8 +14,8 @@
 import { spawn } from "node:child_process";
 import { existsSync, readFileSync } from "node:fs";
 import { access, readFile } from "node:fs/promises";
-import { homedir } from "node:os";
-import { dirname, join, resolve } from "node:path";
+import { constants as osConstants, homedir, setPriority } from "node:os";
+import { basename, dirname, join, resolve } from "node:path";
 import { gitChildEnv } from "./env.js";
 import type { VerifyPlan, VerifyStep } from "./types.js";
 
@@ -49,14 +49,14 @@ export type VerifyRunResult = {
   readonly output: string;
   /** ENOENT / missing script — not a test failure. */
   readonly absent?: boolean;
+  /** Killed for running past its time limit (receipt reason `timeout`). */
+  readonly timedOut?: boolean;
 };
 
 export type VerifyRunner = (
   cwd: string,
   step: VerifyStep,
 ) => Promise<VerifyRunResult>;
-
-type LegacyVerifyStep = { readonly name: string; readonly script: string };
 
 const IGNORE_SCRIPT = /watch|fix|dev|start|install|prism/i;
 const TYPECHECK_SCRIPTS = ["typecheck", "types", "check:types"] as const;
@@ -170,6 +170,16 @@ function findLockfile(start: string): { dir: string; name: string } | null {
 }
 
 /**
+ * The runtime that should execute a Yarn Berry `yarn.cjs`. Tests run under
+ * Bun, and spawning Bun from Bun on Windows never returns. Node runs the file.
+ */
+function nodeForYarn(): string {
+  const name = basename(process.execPath).toLowerCase();
+  if (name === "node" || name === "node.exe") return process.execPath;
+  return process.platform === "win32" ? "node.exe" : "node";
+}
+
+/**
  * Yarn Berry ships its own binary (`yarnPath` in `.yarnrc.yml`) and is often
  * not on PATH. Run that file with node; classic yarn stays `yarn` on PATH.
  */
@@ -182,7 +192,7 @@ function yarnArgv(
     const text = readFileSync(yarnrc, "utf8");
     const rel = /^yarnPath:\s*['"]?(\S+?)['"]?\s*$/m.exec(text)?.[1];
     if (rel && existsSync(join(dir, rel))) {
-      return { argv: [process.execPath, join(dir, rel), "run", script] };
+      return { argv: [nodeForYarn(), join(dir, rel), "run", script] };
     }
   }
   return { argv: ["yarn", "run", script] };
@@ -370,25 +380,13 @@ export async function resolveVerifyPlan(cwd: string): Promise<VerifyPlan> {
   return emptyPlan("none", absent);
 }
 
-function planFromLegacySteps(steps: readonly LegacyVerifyStep[]): VerifyPlan {
-  return {
-    steps: steps.map((step) => ({
-      name: step.name,
-      kind: "package-script" as const,
-      script: step.script,
-    })),
-    absent: [],
-    source: "package.json",
-    provenance: "measured",
-  };
-}
-
 /**
  * Map a child exit into the chat-safe failure blob `firstFailureLine` reads.
  * A SIGTERM from moon cancelling a sibling task is not a timeout.
  */
 export function verifyRunFailure(input: {
   readonly timedOut?: boolean;
+  readonly timeoutMs?: number;
   readonly code?: string | number | null;
   readonly stdout?: string;
   readonly stderr?: string;
@@ -402,7 +400,11 @@ export function verifyRunFailure(input: {
     };
   }
   if (input.timedOut) {
-    return { ok: false, output: `timed out after ${VERIFY_TIMEOUT_MS}ms` };
+    return {
+      ok: false,
+      timedOut: true,
+      output: `timed out after ${input.timeoutMs ?? VERIFY_TIMEOUT_MS}ms`,
+    };
   }
   return {
     ok: false,
@@ -413,11 +415,41 @@ export function verifyRunFailure(input: {
   };
 }
 
+/**
+ * Checks run in the background after a stop, often for minutes (typecheck,
+ * lint, tests, then the baseline re-run). At normal priority they starve the
+ * daemon, so the next prompt's Prepare missed its 1 s budget (round 2: 6 of
+ * 22 B6 prompts, and every probe miss came while checks ran). Children of the
+ * check start at a low priority and inherit it.
+ */
+const CHECK_PRIORITY = osConstants.priority.PRIORITY_LOW;
+
+function lowerPriority(pid: number | undefined): void {
+  if (pid === undefined) return;
+  try {
+    setPriority(pid, CHECK_PRIORITY);
+  } catch {
+    // The child already exited, or the OS refused: the check still runs,
+    // only at normal priority.
+    return;
+  }
+}
+
+/** Output of a check stopped because a newer change superseded it. */
+export const CHECK_CANCELLED =
+  "cancelled: a newer change superseded these checks";
+
 function spawnArgv(
   cwd: string,
   argv: readonly string[],
+  timeoutMs: number = VERIFY_TIMEOUT_MS,
+  signal?: AbortSignal,
 ): Promise<VerifyRunResult> {
   return new Promise((resolve) => {
+    if (signal?.aborted) {
+      resolve({ ok: false, output: CHECK_CANCELLED });
+      return;
+    }
     let settled = false;
     const finish = (result: VerifyRunResult): void => {
       if (settled) return;
@@ -439,6 +471,8 @@ function spawnArgv(
       windowsHide: true,
     });
 
+    lowerPriority(child.pid);
+
     let stdout = "";
     let stderr = "";
     let timedOut = false;
@@ -450,8 +484,7 @@ function spawnArgv(
     child.stdout?.on("data", onChunk("out"));
     child.stderr?.on("data", onChunk("err"));
 
-    const timer = setTimeout(() => {
-      timedOut = true;
+    const killGroup = (): void => {
       if (child.pid != null && process.platform !== "win32") {
         try {
           process.kill(-child.pid, "SIGTERM");
@@ -460,7 +493,18 @@ function spawnArgv(
         }
       }
       child.kill("SIGTERM");
-    }, VERIFY_TIMEOUT_MS);
+    };
+    const timer = setTimeout(() => {
+      timedOut = true;
+      killGroup();
+    }, timeoutMs);
+    let cancelled = false;
+    const onAbort = (): void => {
+      cancelled = true;
+      clearTimeout(timer);
+      killGroup();
+    };
+    signal?.addEventListener("abort", onAbort, { once: true });
 
     child.on("error", (error) => {
       clearTimeout(timer);
@@ -475,21 +519,30 @@ function spawnArgv(
       );
     });
 
-    child.on("close", (code, signal) => {
+    child.on("close", (code, exitSignal) => {
       clearTimeout(timer);
+      signal?.removeEventListener("abort", onAbort);
+      if (cancelled) {
+        finish({ ok: false, output: CHECK_CANCELLED });
+        return;
+      }
       if (timedOut) {
-        finish(verifyRunFailure({ timedOut: true, stdout, stderr }));
+        finish(verifyRunFailure({ timedOut: true, timeoutMs, stdout, stderr }));
         return;
       }
       if (code === 0) {
         finish({ ok: true, output: stdout });
         return;
       }
-      if (signal === "SIGTERM" || signal === "SIGINT" || signal === "SIGHUP") {
+      if (
+        exitSignal === "SIGTERM" ||
+        exitSignal === "SIGINT" ||
+        exitSignal === "SIGHUP"
+      ) {
         finish(
           verifyRunFailure({
             stdout,
-            stderr: stderr || `terminated by signal ${signal}`,
+            stderr: stderr || `terminated by signal ${exitSignal}`,
           }),
         );
         return;
@@ -509,13 +562,22 @@ function spawnArgv(
  * that happen to share the hub's group. Pipes stay attached so we still
  * read the failure.
  */
-export const defaultVerifyRunner: VerifyRunner = (cwd, step) => {
-  if (step.kind === "package-script") {
-    const { argv } = packageManagerArgv(cwd, step.script);
-    return spawnArgv(cwd, argv);
-  }
-  return spawnArgv(cwd, step.argv);
-};
+export const defaultVerifyRunner: VerifyRunner = (cwd, step) =>
+  verifyRunnerWithTimeout(VERIFY_TIMEOUT_MS)(cwd, step);
+
+/** The default runner with a per-command limit (the receipt uses 60 s). */
+export function verifyRunnerWithTimeout(
+  timeoutMs: number,
+  signal?: AbortSignal,
+): VerifyRunner {
+  return (cwd, step) => {
+    if (step.kind === "package-script") {
+      const { argv } = packageManagerArgv(cwd, step.script);
+      return spawnArgv(cwd, argv, timeoutMs, signal);
+    }
+    return spawnArgv(cwd, step.argv, timeoutMs, signal);
+  };
+}
 
 /** First failing line, so chat gets a reason rather than a wall of output. */
 export function firstFailureLine(output: string): string {
@@ -551,11 +613,6 @@ async function hasPackageJson(cwd: string): Promise<boolean> {
   }
 }
 
-function asVerifyStep(step: VerifyStep | LegacyVerifyStep): VerifyStep {
-  if ("kind" in step) return step;
-  return { name: step.name, kind: "package-script", script: step.script };
-}
-
 function joinPassed(names: readonly string[]): string {
   if (names.length === 0) return "Checks passed.";
   if (names.length === 1) return `${names[0]} passed.`;
@@ -564,14 +621,13 @@ function joinPassed(names: readonly string[]): string {
 }
 
 /**
- * Run the detected (or test-overridden) plan. Stops at the first real
+ * Run the detected plan. Stops at the first real
  * failure. Missing binaries and missing scripts are absent, not failed.
  */
 export async function verifyJobWork(
   cwd: string,
   options: {
     readonly run?: VerifyRunner;
-    readonly steps?: readonly LegacyVerifyStep[];
     readonly enabled?: boolean;
   } = {},
 ): Promise<VerificationResult> {
@@ -579,9 +635,7 @@ export async function verifyJobWork(
     return { status: "skipped", detail: "Checks are turned off." };
   }
 
-  const plan = options.steps
-    ? planFromLegacySteps(options.steps)
-    : await resolveVerifyPlan(cwd);
+  const plan = await resolveVerifyPlan(cwd);
 
   if (plan.steps.length === 0) {
     return { status: "skipped", detail: "No checks to run.", plan };
@@ -592,7 +646,7 @@ export async function verifyJobWork(
   const passed: string[] = [];
   const runtimeAbsent = [...plan.absent];
 
-  for (const step of plan.steps.map(asVerifyStep)) {
+  for (const step of plan.steps) {
     if (step.kind === "package-script" && !hasPkg && !options.run) {
       runtimeAbsent.push({ name: step.name, reason: "no package.json" });
       continue;

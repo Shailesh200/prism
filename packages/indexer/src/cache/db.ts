@@ -1,5 +1,6 @@
 import { existsSync } from "node:fs";
-import { mkdir, rm, unlink } from "node:fs/promises";
+import { mkdir, open, rename, rm } from "node:fs/promises";
+import { recordEvent } from "@repo-prism/shared/events";
 import { createRequire } from "node:module";
 import { dirname, join } from "node:path";
 import { pathToFileURL } from "node:url";
@@ -75,6 +76,30 @@ function nativeRequire(specifier: string): unknown {
     return require(specifier);
   }
   throw new Error(`Cannot load ${specifier} (from ${import.meta.url})`);
+}
+
+const SQLITE_HEADER = "SQLite format 3\0";
+
+/**
+ * True when the file is missing (a first open creates it) or starts with the
+ * SQLite header. A stand-in file must be moved aside before the native driver
+ * opens it: on Windows that open keeps the file locked after it throws, and
+ * the quarantine rename then fails.
+ */
+async function hasSqliteHeader(dbPath: string): Promise<boolean> {
+  let handle: Awaited<ReturnType<typeof open>>;
+  try {
+    handle = await open(dbPath, "r");
+  } catch (error) {
+    return (error as NodeJS.ErrnoException).code === "ENOENT";
+  }
+  try {
+    const buf = Buffer.alloc(SQLITE_HEADER.length);
+    const { bytesRead } = await handle.read(buf, 0, buf.length, 0);
+    return bytesRead === buf.length && buf.toString("utf8") === SQLITE_HEADER;
+  } finally {
+    await handle.close();
+  }
 }
 
 /** Driver/module failures are not cache corruption — do not delete the DB. */
@@ -188,10 +213,30 @@ function isHealthy(db: SqliteDatabase): boolean {
   }
 }
 
-async function removeDbFiles(dbPath: string): Promise<void> {
-  await unlink(dbPath).catch(() => undefined);
-  await unlink(`${dbPath}-wal`).catch(() => undefined);
-  await unlink(`${dbPath}-shm`).catch(() => undefined);
+/**
+ * Move a corrupt database (and its WAL/SHM side files) aside as
+ * `*.corrupt-<ts>` so it is never read again but can still be inspected
+ * (plan §2.4), and log `index.corrupt`. A file that is not there is skipped.
+ */
+export async function quarantineDbFiles(
+  dbPath: string,
+  reason: string,
+  now: number = Date.now(),
+): Promise<readonly string[]> {
+  const moved: string[] = [];
+  for (const path of [dbPath, `${dbPath}-wal`, `${dbPath}-shm`]) {
+    if (!existsSync(path)) continue;
+    const target = `${path}.corrupt-${now}`;
+    await rename(path, target);
+    moved.push(target);
+  }
+  recordEvent({
+    event: "index.corrupt",
+    outcome: "degraded",
+    reason,
+    detail: { path: dbPath, moved: moved.length },
+  });
+  return moved;
 }
 
 /**
@@ -247,6 +292,18 @@ export async function openIndexCache(
     }
   };
 
+  if (existsSync(dbPath) && !(await hasSqliteHeader(dbPath))) {
+    try {
+      await quarantineDbFiles(dbPath, "file is not a SQLite database");
+    } catch (moveCause) {
+      return err(
+        ioError(`Failed to move aside corrupt SQLite cache: ${dbPath}`, {
+          cause: String(moveCause),
+        }),
+      );
+    }
+  }
+
   let opened = tryOpen(false);
   if (!opened.ok) {
     const details = opened.error.details as
@@ -256,11 +313,11 @@ export async function openIndexCache(
       return opened;
     }
     try {
-      await removeDbFiles(dbPath);
-    } catch (removeCause) {
+      await quarantineDbFiles(dbPath, String(details?.cause ?? "open failed"));
+    } catch (moveCause) {
       return err(
-        ioError(`Failed to remove corrupt SQLite cache: ${dbPath}`, {
-          cause: String(removeCause),
+        ioError(`Failed to move aside corrupt SQLite cache: ${dbPath}`, {
+          cause: String(moveCause),
         }),
       );
     }

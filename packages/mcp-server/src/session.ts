@@ -10,6 +10,7 @@
  */
 
 import { stat } from "node:fs/promises";
+import { recordEvent } from "@repo-prism/shared/events";
 import { Prism, type PrismWorkspace } from "@repo-prism/core";
 import {
   PrismErrorCode,
@@ -29,6 +30,12 @@ export type WorkspaceSession = {
   close(): void;
 };
 
+/** How long a tool call waits for the first index before answering. */
+const INDEX_ANSWER_MS = 2_000;
+
+export const STILL_INDEXING =
+  "Still indexing this repository. The index keeps running; call again in a moment.";
+
 export type SessionOptions = {
   /** Absolute path, or a getter so MCP roots can rebind before first open. */
   readonly root: string | (() => string);
@@ -36,6 +43,8 @@ export type SessionOptions = {
   readonly openWorkspace?: (root: string) => Result<PrismWorkspace, PrismError>;
   /** Forwarded during the first index so clients can show progress. */
   readonly onIndexProgress?: (event: IndexProgressEvent) => void;
+  /** Test override for how long `ready` waits on the first index. */
+  readonly indexWaitMs?: number;
 };
 
 function defaultOpen(root: string): Result<PrismWorkspace, PrismError> {
@@ -82,10 +91,28 @@ export function createWorkspaceSession(
     }
 
     workspace = opened.value;
-    const { writeHookSnapshot } = await import("./safety/snapshot.js");
-    await writeHookSnapshot(opened.value).catch(() => undefined);
-    const { seedLenses } = await import("@repo-prism/shared/lens-store");
-    await seedLenses(opened.value).catch(() => undefined);
+    // The snapshot and lens seed are for hooks. They used to run before the
+    // first tool could answer, which held the agent until both finished.
+    void import("./safety/snapshot.js")
+      .then(({ refreshHookSnapshot }) => refreshHookSnapshot(opened.value))
+      .catch((error: unknown) => {
+        recordEvent({
+          event: "session.snapshot",
+          outcome: "degraded",
+          reason: error instanceof Error ? error.message : String(error),
+          workspace: opened.value.rootPath,
+        });
+      });
+    void import("@repo-prism/shared/lens-store")
+      .then(({ seedLenses }) => seedLenses(opened.value))
+      .catch((error: unknown) => {
+        recordEvent({
+          event: "session.seed_lenses",
+          outcome: "degraded",
+          reason: error instanceof Error ? error.message : String(error),
+          workspace: opened.value.rootPath,
+        });
+      });
     return ok(opened.value);
   }
 
@@ -99,7 +126,19 @@ export function createWorkspaceSession(
           if (workspace === undefined) pending = undefined;
         });
       }
-      return pending;
+      const waitMs = options.indexWaitMs ?? INDEX_ANSWER_MS;
+      let timer: ReturnType<typeof setTimeout> | undefined;
+      const raced = await Promise.race([
+        pending.then((result) => ({ kind: "done" as const, result })),
+        new Promise<{ kind: "wait" }>((resolve) => {
+          timer = setTimeout(() => resolve({ kind: "wait" }), waitMs);
+        }),
+      ]);
+      clearTimeout(timer);
+      if (raced.kind === "wait") {
+        return err(prismError(PrismErrorCode.INDEX_REQUIRED, STILL_INDEXING));
+      }
+      return raced.result;
     },
     isOpen() {
       return workspace !== undefined;

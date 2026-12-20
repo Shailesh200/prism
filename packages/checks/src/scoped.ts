@@ -17,6 +17,10 @@ import {
   type VerifyRunner,
 } from "./verify.js";
 import type { VerifyPlan, VerifyStep } from "./types.js";
+import {
+  failureSignature,
+  type FailureSignature,
+} from "./failure-signature.js";
 
 export type TestRunnerId = "vitest" | "jest" | "bun";
 
@@ -111,7 +115,9 @@ export function packageRootFor(repoRoot: string, relPath: string): string {
   let dir = dirname(resolve(root, relPath));
   while (dir.startsWith(root)) {
     if (dir === root) return "";
-    if (hasCheckScripts(dir)) return dir.slice(root.length + 1);
+    if (hasCheckScripts(dir)) {
+      return dir.slice(root.length + 1).replaceAll("\\", "/");
+    }
     const parent = dirname(dir);
     if (parent === dir) break;
     dir = parent;
@@ -172,10 +178,12 @@ export async function resolveScopedPlan(
 
 export type CheckStepResult = {
   readonly name: string;
-  readonly status: "passed" | "failed" | "absent" | "interrupted";
+  readonly status: "passed" | "failed" | "absent" | "interrupted" | "timeout";
   /** One chat-safe line for failures. */
   readonly detail: string;
   readonly durationMs: number;
+  /** For failures: what failed, so a baseline run can be compared (M-092). */
+  readonly signature?: FailureSignature;
 };
 
 /**
@@ -203,6 +211,13 @@ export async function runCheckSteps(
         detail: "",
         durationMs,
       });
+    } else if (result.timedOut) {
+      results.push({
+        name: step.name,
+        status: "timeout",
+        detail: result.output,
+        durationMs,
+      });
     } else if (result.absent) {
       results.push({
         name: step.name,
@@ -223,6 +238,7 @@ export async function runCheckSteps(
         status: "failed",
         detail: firstFailureLine(result.output) || `${step.name} failed`,
         durationMs,
+        signature: failureSignature(result.output),
       });
     }
   }

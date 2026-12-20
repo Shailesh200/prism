@@ -7,7 +7,8 @@
  * workflow by name without typing tool identifiers.
  *
  * Job-runner prompts (start_my_day, start_work, where_are_we, init, sleep,
- * wake, configure, connect) went with Jobs (ADR-0058).
+ * wake, configure, connect) went with Jobs (ADR-0058). `review_lenses` went
+ * behind `extraTools[]` with `review_with` (M-091).
  */
 
 import type { McpServer } from "@modelcontextprotocol/sdk/server/mcp.js";
@@ -93,8 +94,8 @@ export function registerPrompts(server: McpServer): void {
     async (args) => {
       const base = typeof args.base === "string" ? args.base.trim() : "";
       const flow = base
-        ? `Call guard_session for the change against "${base}", then blast_radius on anything it flags.`
-        : "Call guard_session so Prism ranks the working-tree change, then blast_radius on anything it flags.";
+        ? `Call guard_session with review true for the change against "${base}".`
+        : "Call guard_session with review true for the working-tree change.";
       return {
         messages: [
           {
@@ -106,50 +107,12 @@ export function registerPrompts(server: McpServer): void {
                 flow,
                 // A review that only reads the patch is the failure mode here:
                 // it sees what changed and misses what depends on it.
-                "Do not review by reading the raw diff alone — guard_session and blast_radius say what depends on the change, so lead with what they report.",
-                "Judge the change against this repo's real conventions. Call blast_radius on anything the roll-up flags as risky.",
-                "Summarise risk, what could break, and which tests to run.",
-                "Separate what Prism reported from your own reading of the code, and do not invent dependents — use the tool results.",
-              ].join(" "),
-            },
-          },
-        ],
-      };
-    },
-  );
-
-  server.registerPrompt(
-    "review_lenses",
-    {
-      title: "Review with lenses",
-      description:
-        "Have the Architect, QA, and Dev lenses each review the current change.",
-      argsSchema: {
-        lenses: z
-          .string()
-          .optional()
-          .describe("Comma-separated ids, e.g. architect,qa. Omit for all."),
-      },
-    },
-    async (args) => {
-      const ids = (typeof args.lenses === "string" ? args.lenses : "")
-        .split(",")
-        .map((id) => id.trim())
-        .filter(Boolean);
-      const lensArg =
-        ids.length > 0 ? ` with lenses ${JSON.stringify(ids)}` : "";
-      return {
-        messages: [
-          {
-            role: "user" as const,
-            content: {
-              type: "text" as const,
-              text: [
-                `Review my current change with Prism's lenses. Call review_with${lensArg}.`,
-                "Run each brief it returns as its own subagent if you can, with only that brief as its context. If you cannot run subagents, run them one after another and set sequential: true.",
-                "Each subagent judges only that checklist and must cite a path or command from its evidence for every failed item.",
-                "Then call review_with with action record and the verdicts, so they are saved.",
-                "Tell me each verdict in one line, then the failed items.",
+                "Call guard_session with review true. Write the review from review.reading. Do not print risk scores.",
+                "Start with what the change does, then the finding count. Do not put a Receipt on that line. Bold each group title: Critical, High, Low, and Nit. Number findings straight through. Bold each finding title. Under it, an unordered list: This code, Breaks when, Change, and Left as is.",
+                "Keep reading.notes. Do not soften a Critical. Read reading.targets and only their listed callers and tests. Order: correct, safe, load, tested, speed, then smaller code.",
+                "A finding needs a concrete case. No case, no finding. A caller that is not listed was not measured.",
+                "After the findings, one explanation line and no Receipt label. End with one Receipt only: NO-SHIP if any finding is Critical, NOT PROVEN if any finding is High, otherwise SHIP, then the cheapest check or fix when it is not SHIP.",
+                "Call blast_radius only when a finding needs a caller that was not listed.",
               ].join(" "),
             },
           },

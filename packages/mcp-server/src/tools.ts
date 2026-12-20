@@ -14,64 +14,55 @@
  *   presentation lift, so there is nothing to adapt yet.
  */
 
-import { DISPATCH_TOOLS } from "./dispatch-registry.js";
 import type { ToolDefinition } from "./tool-registry.js";
 import { GRAPH_TOOLS } from "./tools/graphs.js";
 import { IMPACT_TOOLS } from "./tools/impact.js";
 import { ORIENTATION_TOOLS } from "./tools/orientation.js";
-import { REPORT_TOOLS } from "./tools/reports.js";
 import { prepareChange } from "./tools/prepare.js";
-import { workOrder } from "./tools/work-order.js";
+import { graph } from "./tools/graph.js";
 import { guardSession } from "./tools/guard.js";
-import { lensTool, reviewWith } from "./tools/lenses.js";
+import { habits } from "./tools/habits.js";
+import { reviewWith } from "./tools/lenses.js";
 import { agentsMd } from "./tools/agents-md.js";
 import { listFindings } from "./tools/findings.js";
+import { receipt } from "./tools/receipt.js";
 
-/**
- * The tools the instructions teach first (M-079 phase 8). A subset of the
- * default surface, not the whole of it.
- */
-export const HERO_TOOL_NAMES = [
-  "repository_overview",
-  "prepare_change",
-  "blast_radius",
-  "review_with",
-  "guard_session",
-] as const;
+export {
+  DEFAULT_TOOL_NAMES,
+  HERO_TOOL_NAMES,
+  OPT_IN_TOOL_NAMES,
+} from "@repo-prism/shared";
+import { DEFAULT_TOOL_NAMES, OPT_IN_TOOL_NAMES } from "@repo-prism/shared";
 
-/**
- * Registered by default: the hero tools plus every tool the shipped skills,
- * commands, prompts, and instructions call. A test fails when one of those
- * names a tool that is not here, so a workflow can never point at a tool the
- * agent cannot see. `PRISM_MCP_FULL=1` registers the rest (reports, graphs).
- */
-/** Default `tools/list`. The rest of the pack stays behind `PRISM_MCP_FULL=1`. */
-export const DEFAULT_TOOL_NAMES = [...HERO_TOOL_NAMES] as const;
+export type ToolSelection = {
+  readonly tools: readonly ToolDefinition<never>[];
+  /** `extraTools[]` entries that name no opt-in tool (reported by `doctor`). */
+  readonly unknownExtraTools: readonly string[];
+};
 
-export function visibleIntelligenceTools(
-  env: NodeJS.ProcessEnv = process.env,
-): readonly ToolDefinition<never>[] {
-  if (env.PRISM_MCP_FULL === "1") return TOOLS;
-  const visible = new Set<string>(DEFAULT_TOOL_NAMES);
-  return TOOLS.filter((tool) => visible.has(tool.name));
+/** Every tool is on. `extraTools` only reports names that are not tools. */
+export function selectTools(extraTools: readonly string[] = []): ToolSelection {
+  const known = new Set<string>([...DEFAULT_TOOL_NAMES, ...OPT_IN_TOOL_NAMES]);
+  const unknownExtraTools = extraTools.filter((name) => !known.has(name));
+  return {
+    tools: TOOLS.filter((tool) => known.has(tool.name)),
+    unknownExtraTools,
+  };
 }
 
 export const TOOLS: readonly ToolDefinition<never>[] = [
   prepareChange,
-  workOrder,
+  graph,
   guardSession,
+  habits,
   reviewWith,
-  lensTool,
   agentsMd,
   listFindings,
+  receipt,
   ...ORIENTATION_TOOLS,
   ...GRAPH_TOOLS,
   ...IMPACT_TOOLS,
-  ...REPORT_TOOLS,
 ] as unknown as readonly ToolDefinition<never>[];
 
-/** Intelligence tool names plus Dispatch names — the host MCP pack. */
-export const TOOL_NAMES: readonly string[] = [
-  ...TOOLS.map((tool) => tool.name),
-  ...DISPATCH_TOOLS.map((tool) => tool.name),
-];
+/** Every registered tool name: the default nine plus the opt-in tools. */
+export const TOOL_NAMES: readonly string[] = TOOLS.map((tool) => tool.name);

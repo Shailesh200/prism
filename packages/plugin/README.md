@@ -13,13 +13,10 @@ skills say.
 
 | Skill | For |
 |---|---|
-| `prism-review-pr` | Review a change with its blast radius, then post it with your GitHub and issue-tracker tools |
-| `prism-safe-change` | Check what depends on code before editing, renaming or deleting it |
-| `prism-verify-regression` | Pick the tests that actually cover a change, then run them with your own tools |
-| `prism-ship` | Raise a PR whose description is grounded in real impact |
-| `prism-onboard` | Get oriented in an unfamiliar repository |
+| `prism` | Before an edit, rename or delete; orienting in a new repo; reviewing a PR or diff; lenses; habits |
 
-Commands: `/prism-review`, `/prism-check`, `/prism-onboard`.
+Commands: `/prism-review`, `/prism-check`. Checking a change for regressions
+is the receipt's job: the stop hook runs the tests the change reaches.
 
 ## Connectors
 
@@ -30,7 +27,7 @@ it there. Skills name capabilities by role — "your GitHub tools" — never by 
 name, because Prism cannot know whether GitHub reaches you as a plugin, an MCP
 server, or the `gh` CLI.
 
-Two skills need no connector at all: `prism-safe-change` and `prism-onboard`.
+Editing, renaming and orienting need no connector at all.
 
 ## Hooks
 
@@ -57,5 +54,5 @@ Both manifests are generated from `src/definition.ts`. The build fails if the
 definition and the directories disagree, because a pack missing a skill still
 installs — you find out when the skill never fires.
 
-The pack version tracks `@repo-prism/mcp-server`: installing the pack is
+The pack version tracks `@prismapp/mcp-server`: installing the pack is
 installing a way to talk to that server.

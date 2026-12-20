@@ -62,23 +62,39 @@ describe("saveSnapshot", () => {
     return cache.value.db;
   }
 
-  it("round-trips a snapshot", () => {
-    saveSnapshot(db(), snapshot([file("a.ts", "h1"), file("b.ts", "h2")]));
+  it("round-trips a snapshot", async () => {
+    await saveSnapshot(
+      db(),
+      snapshot([file("a.ts", "h1"), file("b.ts", "h2")]),
+    );
 
     const loaded = loadCachedSnapshot(db(), ROOT);
     expect(loaded?.files.map((f) => f.path)).toEqual(["a.ts", "b.ts"]);
     expect(loaded?.repoId).toBe("repo-1");
   });
 
-  it("drops files that are gone from the new snapshot", () => {
-    saveSnapshot(db(), snapshot([file("a.ts", "h1"), file("b.ts", "h2")]));
-    saveSnapshot(db(), snapshot([file("a.ts", "h1")]));
+  it("drops files that are gone from the new snapshot", async () => {
+    await saveSnapshot(
+      db(),
+      snapshot([file("a.ts", "h1"), file("b.ts", "h2")]),
+    );
+    await saveSnapshot(db(), snapshot([file("a.ts", "h1")]));
 
     expect([...loadCachedFiles(db(), ROOT).keys()]).toEqual(["a.ts"]);
   });
 
-  it("updates a file whose content changed", () => {
-    saveSnapshot(
+  it("a partial snapshot (prune: false) keeps the rows it did not visit", async () => {
+    await saveSnapshot(
+      db(),
+      snapshot([file("a.ts", "h1"), file("b.ts", "h2")]),
+    );
+    await saveSnapshot(db(), snapshot([file("a.ts", "h1")]), { prune: false });
+
+    expect([...loadCachedFiles(db(), ROOT).keys()]).toEqual(["a.ts", "b.ts"]);
+  });
+
+  it("updates a file whose content changed", async () => {
+    await saveSnapshot(
       db(),
       snapshot([
         file("a.ts", "h1", {
@@ -86,7 +102,7 @@ describe("saveSnapshot", () => {
         } as Partial<IndexedFile>),
       ]),
     );
-    saveSnapshot(
+    await saveSnapshot(
       db(),
       snapshot([
         file("a.ts", "h2", {
@@ -100,9 +116,9 @@ describe("saveSnapshot", () => {
     expect(reloaded?.exports.map((e) => e.name)).toEqual(["after"]);
   });
 
-  it("rewrites a file whose status changed without its hash changing", () => {
-    saveSnapshot(db(), snapshot([file("a.ts", null)]));
-    saveSnapshot(
+  it("rewrites a file whose status changed without its hash changing", async () => {
+    await saveSnapshot(db(), snapshot([file("a.ts", null)]));
+    await saveSnapshot(
       db(),
       snapshot([
         file("a.ts", null, { status: "skipped_unsupported", pluginId: null }),
@@ -114,8 +130,8 @@ describe("saveSnapshot", () => {
     expect(reloaded?.pluginId).toBeNull();
   });
 
-  it("only writes the rows that changed", () => {
-    saveSnapshot(
+  it("only writes the rows that changed", async () => {
+    await saveSnapshot(
       db(),
       snapshot([file("a.ts", "h1"), file("b.ts", "h2"), file("c.ts", "h3")]),
     );
@@ -138,7 +154,7 @@ describe("saveSnapshot", () => {
     };
     Object.assign(db(), { prepare: spy });
 
-    saveSnapshot(
+    await saveSnapshot(
       db(),
       snapshot([
         file("a.ts", "h1"),
@@ -156,9 +172,9 @@ describe("saveSnapshot", () => {
     expect(reloaded.get("c.ts")?.contentHash).toBe("h3");
   });
 
-  it("keeps roots independent", () => {
-    saveSnapshot(db(), snapshot([file("a.ts", "h1")]));
-    saveSnapshot(db(), {
+  it("keeps roots independent", async () => {
+    await saveSnapshot(db(), snapshot([file("a.ts", "h1")]));
+    await saveSnapshot(db(), {
       ...snapshot([file("z.ts", "h9")]),
       rootPath: "/other",
     });

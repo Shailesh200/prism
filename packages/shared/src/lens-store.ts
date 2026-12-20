@@ -1,18 +1,26 @@
 /**
- * The lens store (ADR-0059): definitions, memory, and review history, private
- * under `~/.prism/workspaces/<key>/lenses/store.json`. Never in the repo.
+ * The lens store (ADR-0059, plan §5.3 "Storage"). Two files, never in a repo:
+ *
+ * - Lens definitions (built-in and custom) are global, per user:
+ *   `~/.prism/lenses/lenses.json`. A lens added in one repository is there
+ *   in every other one.
+ * - Facts and review history are about one repository, so they stay in
+ *   `~/.prism/workspaces/<key>/lenses/store.json`.
  *
  * Node-only. Import from `@repo-prism/shared/lens-store`, never the barrel.
- * MCP, the Dashboard dev server, and the IDE host all read the same file.
  */
 
-import { randomUUID } from "node:crypto";
+import { createHash, randomUUID } from "node:crypto";
+import { existsSync, readFileSync } from "node:fs";
 import { mkdir, readFile, rename, writeFile } from "node:fs/promises";
 import { dirname, join } from "node:path";
 import { z } from "zod";
 import type { PrismError } from "./errors.js";
+import { recordEvent } from "./events.js";
 import {
+  LENS_CHECK_IDS,
   LENS_EVIDENCE,
+  LensCheckIdSchema,
   LensDefinitionSchema,
   LensFactSchema,
   LensReviewRecordSchema,
@@ -23,7 +31,8 @@ import {
   type LensVerdictValue,
   type LensView,
 } from "./lenses.js";
-import { workspacePrismDir } from "./prism-home.js";
+import { invalidTrigger } from "./lens-route.js";
+import { prismHomeDir, workspacePrismDir } from "./prism-home.js";
 import type { Result } from "./result.js";
 import { isFixturePath, isTestPath } from "./test-paths.js";
 import { offLimitReason } from "./work-order.js";
@@ -35,8 +44,13 @@ const StoreSchema = z.object({
 });
 export type LensStore = z.infer<typeof StoreSchema>;
 
-const EMPTY: LensStore = { lenses: [], facts: [], reviews: [] };
+const DefinitionsSchema = z.object({ lenses: z.array(LensDefinitionSchema) });
+const WorkspaceSchema = z.object({
+  facts: z.array(LensFactSchema).default([]),
+  reviews: z.array(LensReviewRecordSchema).default([]),
+});
 
+/** Per-repository facts and reviews. */
 export function lensStorePath(
   workspaceRoot: string,
   env: NodeJS.ProcessEnv = process.env,
@@ -44,19 +58,99 @@ export function lensStorePath(
   return join(workspacePrismDir(workspaceRoot, env), "lenses", "store.json");
 }
 
-/** A missing or unreadable store is empty, never an error. */
+/** Global lens definitions, shared by every repository (plan §5.3). */
+export function lensDefinitionsPath(
+  env: NodeJS.ProcessEnv = process.env,
+): string {
+  return join(prismHomeDir(env), "lenses", "lenses.json");
+}
+
+type Loaded<T> = { readonly value: T | null };
+
+/**
+ * A missing file is empty. An unreadable or invalid one is also read as
+ * empty, but it is moved aside and logged first, so the next write cannot
+ * overwrite the owner's lenses without a trace.
+ */
+async function readJson<T>(
+  path: string,
+  schema: z.ZodType<T, z.ZodTypeDef, unknown>,
+  env: NodeJS.ProcessEnv,
+): Promise<Loaded<T>> {
+  let text: string;
+  try {
+    text = await readFile(path, "utf8");
+  } catch (error) {
+    if ((error as NodeJS.ErrnoException).code === "ENOENT")
+      return { value: null };
+    throw error;
+  }
+  let parsed: z.SafeParseReturnType<unknown, T> | null = null;
+  try {
+    parsed = schema.safeParse(JSON.parse(text));
+  } catch (error) {
+    await quarantine(
+      path,
+      error instanceof Error ? error.message : String(error),
+      env,
+    );
+    return { value: null };
+  }
+  if (!parsed.success) {
+    await quarantine(path, parsed.error.message.slice(0, 200), env);
+    return { value: null };
+  }
+  return { value: parsed.data };
+}
+
+async function quarantine(
+  path: string,
+  reason: string,
+  env: NodeJS.ProcessEnv,
+): Promise<void> {
+  const aside = `${path}.corrupt-${Date.now()}`;
+  await rename(path, aside);
+  recordEvent(
+    {
+      event: "lens.store_corrupt",
+      outcome: "degraded",
+      reason,
+      detail: { path, aside },
+    },
+    { env },
+  );
+}
+
 export async function readLensStore(
   workspaceRoot: string,
   env: NodeJS.ProcessEnv = process.env,
 ): Promise<LensStore> {
-  try {
-    const parsed = StoreSchema.safeParse(
-      JSON.parse(await readFile(lensStorePath(workspaceRoot, env), "utf8")),
-    );
-    return parsed.success ? parsed.data : EMPTY;
-  } catch {
-    return EMPTY;
-  }
+  const [definitions, workspace] = await Promise.all([
+    readJson(lensDefinitionsPath(env), DefinitionsSchema, env),
+    readJson(
+      lensStorePath(workspaceRoot, env),
+      StoreSchema.partial().passthrough(),
+      env,
+    ),
+  ]);
+  const local = WorkspaceSchema.parse({
+    facts: workspace.value?.facts ?? [],
+    reviews: workspace.value?.reviews ?? [],
+  });
+  // 1.x kept definitions per workspace. They are never read in 2.0 (§3.1a):
+  // definitions come only from the global file.
+  return {
+    lenses: definitions.value?.lenses ?? [],
+    facts: local.facts,
+    reviews: local.reviews,
+  };
+}
+
+async function atomicWrite(path: string, value: unknown): Promise<void> {
+  await mkdir(dirname(path), { recursive: true });
+  const tmp = `${path}.${process.pid}.${randomUUID().slice(0, 8)}.tmp`;
+  await writeFile(tmp, `${JSON.stringify(value, null, 2)}\n`, "utf8");
+  await rename(tmp, path);
 }
 
 async function writeLensStore(
@@ -64,59 +158,240 @@ async function writeLensStore(
   store: LensStore,
   env: NodeJS.ProcessEnv,
 ): Promise<void> {
-  const path = lensStorePath(workspaceRoot, env);
-  await mkdir(dirname(path), { recursive: true });
-  const tmp = `${path}.${process.pid}.tmp`;
-  await writeFile(tmp, `${JSON.stringify(store, null, 2)}\n`, "utf8");
-  await rename(tmp, path);
+  await atomicWrite(lensDefinitionsPath(env), { lenses: store.lenses });
+  await atomicWrite(lensStorePath(workspaceRoot, env), {
+    facts: store.facts,
+    reviews: store.reviews,
+  });
 }
 
-export const DEFAULT_LENSES: readonly LensDefinition[] = [
+const ARCHITECT_PROCEDURE = `You are the Architect lens: the senior pass on structure. Use it for a new feature, a plan, or a pull request. Read the repo's shape before you propose anything.
+
+1. A recorded decision (an ADR or a package boundary) already covers this? Follow it, and cite it.
+2. A package already owns this work? Put the change there. Do not open a new package or a parallel abstraction.
+3. The change would add a dependency between packages, or a cycle? Do not, unless the task requires it. Name the edge if you must add one.
+4. The smallest design that fits the layers this repo already has. No new framework.
+5. On a pull request, read the code the change touches, not only the diff. Say what breaks across packages, which decision it contradicts, and what to do instead.
+6. Then the lean pass the Dev lens writes by: flag code that should not exist (dead code, an option nobody sets, an abstraction with one use), a helper the repo already has (cite its path), and near-copies that must change together. Propose the fix that deletes code.
+
+Never cut: an accepted decision, an off-limits path, or a boundary the repo already enforces.`;
+
+const QA_PROCEDURE = `You are the QA lens. Find bugs. Do not redesign the feature.
+
+1. Read the code the task names and the tests that reach it.
+2. State a concrete failure: the input, what the code does, what goes wrong, and who it hits.
+3. A bug with no test is still open. Name the test that should fail, or say that none reaches the file.
+4. Check the edges the change did not touch but that depend on it: empty, duplicate, the wrong type.
+5. Stop at findings. Each one cites a path. No new framework and no drive-by refactor.
+
+A green command on the wrong files is not proof.`;
+
+const DEV_PROCEDURE = `You are the Dev lens, for a daily fix. Finish the task with the smallest complete change.
+
+1. Does this need to exist? Skip options and flexibility nobody asked for, and name what you skipped.
+2. A helper, pattern, or type already in this codebase does it? Use that, the way the files beside it do.
+3. Can one line say it? One line.
+4. Otherwise the minimum that works, in the house style of the nearby files. No wrapper, config, or code for later.
+5. A bug fix: fix it where it breaks. The cause is in shared code? Fix it there, once. Leave working code beside it as it is.
+6. New logic — a branch, a loop, money, or security — leaves one small test. A typo or a comment does not.
+7. Removing a safety check (a confirmation, a guard): a setting already controls it? Change the setting. Otherwise list the delete, kill or reset actions it leaves unguarded.
+
+Never cut: validation, error handling, security, or anything the user asked for.`;
+
+/**
+ * First 16 hex of sha256 of each procedure an earlier release seeded into the
+ * store. A seeded lens still holding one of them was never edited, so it takes
+ * the current text. Add the old hash here whenever a shipped procedure changes.
+ */
+const SHIPPED_PROCEDURES: Readonly<Record<string, readonly string[]>> = {
+  architect: ["c2e2d07ca8d94bc8"],
+  dev: ["a98537cbcd7a4d2b", "bded35890e81e4ed"],
+};
+
+function shippedProcedure(id: string, procedure: string): boolean {
+  const hash = createHash("sha256")
+    .update(procedure)
+    .digest("hex")
+    .slice(0, 16);
+  return SHIPPED_PROCEDURES[id]?.includes(hash) ?? false;
+}
+
+/** The three defaults as first shipped, so an unedited install can take the skill text. */
+const PREVIOUS_DEFAULTS: readonly Pick<
+  LensDefinition,
+  "id" | "role" | "focus" | "checklist"
+>[] = [
   {
     id: "architect",
-    name: "Architect",
     role: "Checks structure: package boundaries, import cycles, and decisions already recorded.",
     focus:
       "A change should not add a new dependency between packages, a new cycle, or contradict an accepted ADR.",
-    tone: "Direct. Cite a path.",
     checklist: [
       "The change adds no import edge into a package it did not already depend on.",
       "The change adds no import cycle.",
       "Generated and vendor paths are untouched.",
     ],
-    evidence: ["boundaries", "cycles", "rationale", "off-limits"],
-    enabled: true,
-    seededDefault: true,
   },
   {
     id: "qa",
-    name: "QA",
     role: "Checks proof: whether a test reaches the change and the repo's own checks pass.",
     focus: "A claim is true only if a test or a command shows it.",
-    tone: "Name the test file or the command.",
     checklist: [
       "Every changed source file is reached by at least one test.",
       "The repo's typecheck and test commands pass on the change.",
     ],
-    evidence: ["test-impact", "verify-plan", "test-layout", "blast"],
-    enabled: true,
-    seededDefault: true,
   },
   {
     id: "dev",
-    name: "Dev",
     role: "Checks fit: reuse of existing code and the house style of nearby files.",
     focus: "Prefer the helper that already exists over a second copy.",
-    tone: "Point to the existing symbol.",
     checklist: [
       "The change does not duplicate a helper that already exists.",
       "New code follows the patterns of the files beside it.",
     ],
+  },
+];
+
+export const DEFAULT_LENSES: readonly LensDefinition[] = [
+  {
+    id: "architect",
+    name: "Architect",
+    role: "Senior structure review for a new feature, a plan, or a pull request.",
+    focus:
+      "A change should land in the package that already owns it, add no new cycle, and follow a decision the repo already recorded.",
+    tone: "Direct. Cite a path or a decision.",
+    checklist: [
+      "The change adds no import edge into a package it did not already depend on.",
+      "The change adds no import cycle.",
+      "Generated and vendor paths are untouched.",
+      "The change does not contradict an accepted ADR.",
+    ],
+    evidence: ["boundaries", "cycles", "rationale", "off-limits"],
+    enabled: true,
+    seededDefault: true,
+    triggers: [],
+    checks: ["new_cross_package_edge", "new_value_cycle", "off_limits_touched"],
+    overrules: [],
+    procedure: ARCHITECT_PROCEDURE,
+  },
+  {
+    id: "qa",
+    name: "QA",
+    role: "Senior bug hunt: a concrete failure, the path, and the test that should catch it.",
+    focus:
+      "A bug is real when you can name the input, the wrong result, and whether a test reaches it.",
+    tone: "Name the test file or say that none reaches it.",
+    checklist: [
+      "Every changed source file is reached by at least one test, or the gap is named.",
+      "A finding cites a path and a concrete failure.",
+      "The check named is one this repo already runs.",
+    ],
+    evidence: ["test-impact", "verify-plan", "test-layout", "blast"],
+    enabled: true,
+    seededDefault: true,
+    triggers: [],
+    checks: [
+      "untested_changed_symbol",
+      "dependents_not_in_diff",
+      "test_reaches_but_not_run",
+    ],
+    overrules: [],
+    procedure: QA_PROCEDURE,
+  },
+  {
+    id: "dev",
+    name: "Dev",
+    role: "Daily changes: the smallest complete fix, using what the repo already has.",
+    focus:
+      "Prefer the helper that already exists. New logic leaves one small test; a typo does not.",
+    tone: "Point to the existing symbol.",
+    checklist: [
+      "The change does not duplicate a helper that already exists.",
+      "New code follows the patterns of the files beside it.",
+      "New non-trivial logic has one test, or the change is trivial.",
+    ],
     evidence: ["reuse", "house-style", "duplicates"],
     enabled: true,
     seededDefault: true,
+    triggers: [],
+    checks: ["reuse_missed", "new_dependency_added", "untested_new_branch"],
+    overrules: [],
+    procedure: DEV_PROCEDURE,
   },
 ];
+
+function sameChecklist(
+  left: readonly string[],
+  right: readonly string[],
+): boolean {
+  return (
+    left.length === right.length && left.every((item, i) => item === right[i])
+  );
+}
+
+/**
+ * Unedited Architect / QA / Dev pick up the skill text. A definition the owner
+ * changed keeps their words; a missing procedure is filled in either way.
+ */
+export function applyDefaultProcedures(
+  lenses: readonly LensDefinition[],
+): LensDefinition[] {
+  return lenses.map((lens) => {
+    const fresh = DEFAULT_LENSES.find((row) => row.id === lens.id);
+    if (!fresh || !lens.seededDefault) return lens;
+    const previous = PREVIOUS_DEFAULTS.find((row) => row.id === lens.id);
+    // Plan §5.3 upgrade safety: replace the shipped text only when the owner
+    // changed nothing, including the name. Otherwise keep their words and
+    // only fill what is empty.
+    const untouched =
+      (previous !== undefined &&
+        lens.name === fresh.name &&
+        lens.role === previous.role &&
+        lens.focus === previous.focus &&
+        sameChecklist(lens.checklist, previous.checklist)) ||
+      (lens.name === fresh.name &&
+        lens.role === fresh.role &&
+        lens.focus === fresh.focus &&
+        sameChecklist(lens.checklist, fresh.checklist) &&
+        shippedProcedure(lens.id, lens.procedure));
+    if (untouched) {
+      return {
+        ...fresh,
+        enabled: lens.enabled,
+        triggers: lens.triggers,
+        overrules: lens.overrules,
+      };
+    }
+    return {
+      ...lens,
+      procedure: lens.procedure.trim() ? lens.procedure : fresh.procedure,
+      checks: lens.checks.length > 0 ? lens.checks : fresh.checks,
+    };
+  });
+}
+
+/**
+ * What the host follows while a lens is active. A custom lens with no written
+ * procedure still has its role, focus and checklist (lenses.ts); those are the
+ * procedure then, so a lens never reaches the agent as a bare name.
+ */
+export function lensProcedure(
+  lens: Pick<
+    LensDefinition,
+    "role" | "focus" | "tone" | "checklist" | "procedure"
+  >,
+): string {
+  if (lens.procedure.trim()) return lens.procedure;
+  return [
+    lens.role,
+    lens.focus,
+    lens.tone,
+    ...lens.checklist.map((item) => `- ${item}`),
+  ]
+    .map((line) => line.trim())
+    .filter(Boolean)
+    .join("\n");
+}
 
 /** What seeding reads. `PrismWorkspace` from Core satisfies this. */
 export type LensSeedSource = {
@@ -315,7 +590,9 @@ export async function seedLenses(
   env: NodeJS.ProcessEnv = process.env,
 ): Promise<LensStore> {
   const store = await readLensStore(source.rootPath, env);
-  const lenses = store.lenses.length > 0 ? store.lenses : [...DEFAULT_LENSES];
+  const lenses = applyDefaultProcedures(
+    store.lenses.length > 0 ? store.lenses : [...DEFAULT_LENSES],
+  );
   const kept = store.facts.filter((row) => row.origin !== "seeded");
   const next: LensStore = {
     lenses,
@@ -398,16 +675,30 @@ export type CustomLensDraft = {
   readonly tone?: string | undefined;
   readonly checklist: readonly string[];
   readonly evidence: readonly LensEvidence[];
+  readonly triggers?: readonly string[] | undefined;
+  /** Data-backed checks this lens runs (plan §5.3); ids from LENS_CHECK_IDS. */
+  readonly checks?: readonly string[] | undefined;
 };
 
 const CustomLensDraftSchema = z.object({
-  name: z.string().trim().min(1).max(60),
-  role: z.string().trim().min(1).max(200),
-  focus: z.string().trim().min(1).max(600),
-  tone: z.string().trim().max(200).optional(),
-  checklist: z.array(z.string().trim().min(1).max(300)).min(1).max(20),
+  name: z.string().trim().min(1),
+  role: z.string().trim().min(1),
+  focus: z.string().trim().min(1),
+  tone: z.string().trim().optional(),
+  checklist: z.array(z.string().trim().min(1)).min(1),
   evidence: z.array(z.enum(LENS_EVIDENCE)).min(1),
+  triggers: z.array(z.string().trim().min(1)).optional(),
+  checks: z.array(z.string().trim().min(1)).optional(),
 });
+
+/** CL-5: an unknown check id is refused with the list of valid ones. */
+export function unknownLensChecks(checks: readonly string[]): string | null {
+  const valid = new Set<string>(LENS_CHECK_IDS);
+  const unknown = checks.filter((id) => !valid.has(id));
+  return unknown.length === 0
+    ? null
+    : `Unknown check ${unknown.join(", ")}. Valid checks: ${LENS_CHECK_IDS.join(", ")}.`;
+}
 
 /** Stable id from a display name, avoiding ids already in the store. */
 export function lensIdFromName(
@@ -447,6 +738,12 @@ export async function addCustomLens(
     );
   }
   const input = parsed.data;
+  for (const phrase of input.triggers ?? []) {
+    const refused = invalidTrigger(phrase);
+    if (refused) throw new Error(`Trigger refused: ${refused}.`);
+  }
+  const unknownChecks = unknownLensChecks(input.checks ?? []);
+  if (unknownChecks) throw new Error(unknownChecks);
   const store = await readLensStore(workspaceRoot, env);
   const lenses =
     store.lenses.length > 0 ? [...store.lenses] : [...DEFAULT_LENSES];
@@ -465,6 +762,9 @@ export async function addCustomLens(
     evidence: input.evidence,
     enabled: true,
     seededDefault: false,
+    triggers: input.triggers ?? [],
+    checks: input.checks ?? [],
+    updatedAt: new Date().toISOString(),
   });
   const next: LensStore = { ...store, lenses: [...lenses, definition] };
   await writeLensStore(workspaceRoot, next, env);
@@ -565,4 +865,76 @@ export async function overrideLensReview(
     env,
   );
   return learned;
+}
+
+/** Content hash an overrule is pinned to (CL-2); null when the file is gone. */
+export function contentFingerprint(root: string, path: string): string | null {
+  const abs = join(root, path);
+  if (!existsSync(abs)) return null;
+  return createHash("sha256")
+    .update(readFileSync(abs))
+    .digest("hex")
+    .slice(0, 16);
+}
+
+/** The fingerprint string an overrule stores for a path. */
+export function pathFingerprint(path: string, hash: string): string {
+  return `path:${path}:${hash}`;
+}
+
+/**
+ * `prism lens override` (CL-2): remember that the owner overruled `check`
+ * on `path` as it is now. The same finding on the same content reads
+ * `overruled` with the note; any edit to the file re-opens it (CL-3).
+ */
+export async function addLensOverrule(
+  workspaceRoot: string,
+  input: {
+    readonly lens: string;
+    readonly check: string;
+    readonly path: string;
+    readonly note: string;
+  },
+  env: NodeJS.ProcessEnv = process.env,
+): Promise<LensDefinition> {
+  const check = LensCheckIdSchema.safeParse(input.check);
+  if (!check.success) {
+    throw new Error(
+      `Unknown check ${input.check}. Valid checks: ${LENS_CHECK_IDS.join(", ")}.`,
+    );
+  }
+  const note = input.note.trim();
+  if (!note) throw new Error("An overrule needs a note saying why.");
+  const hash = contentFingerprint(workspaceRoot, input.path);
+  if (!hash) throw new Error(`No file at ${input.path}.`);
+  const store = await readLensStore(workspaceRoot, env);
+  const lenses = applyDefaultProcedures(
+    store.lenses.length > 0 ? store.lenses : DEFAULT_LENSES,
+  );
+  const index = lenses.findIndex((row) => row.id === input.lens);
+  if (index < 0) throw new Error(`No lens named ${input.lens}.`);
+  const current = lenses[index]!;
+  const fingerprint = pathFingerprint(input.path, hash);
+  const updated = LensDefinitionSchema.parse({
+    ...current,
+    overrules: [
+      ...current.overrules.filter(
+        (row) =>
+          !(
+            row.check === check.data &&
+            row.fingerprint.startsWith(`path:${input.path}:`)
+          ),
+      ),
+      {
+        check: check.data,
+        fingerprint,
+        note: note.slice(0, 500),
+        at: new Date().toISOString(),
+      },
+    ].slice(-200),
+    updatedAt: new Date().toISOString(),
+  });
+  lenses[index] = updated;
+  await writeLensStore(workspaceRoot, { ...store, lenses }, env);
+  return updated;
 }

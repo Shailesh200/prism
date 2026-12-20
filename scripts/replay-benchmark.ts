@@ -22,10 +22,14 @@
  *     --repos es-toolkit=https://github.com/toss/es-toolkit.git,... \
  *     --work /tmp/prism-bench --per-repo 6 --out plans/notes/benchmark/R0.json
  *
+ * `--cases FILE` replays the cases of an earlier result (e.g. the B3 baseline)
+ * instead of mining new ones, so the two runs compare case for case.
+ *
  * Requires `bun run build` first (imports the built receipt and checks).
  */
 
 import { execFileSync, spawnSync } from "node:child_process";
+import { createHash } from "node:crypto";
 import { existsSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import { dirname, join, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
@@ -285,6 +289,36 @@ function install(cwd: string): void {
   }
 }
 
+const LOCK_FILES = [
+  "package.json",
+  "yarn.lock",
+  "pnpm-lock.yaml",
+  "package-lock.json",
+  "bun.lock",
+  "bun.lockb",
+];
+const installedFor = new Map<string, string>();
+
+/**
+ * Old commits pin different dependencies than HEAD. Checks run against a
+ * stale install fail for environmental reasons ("eslint: command not found",
+ * a package missing from the PnP map) on both the change and its parent, so
+ * every check reads as already failing and no check can ever catch anything.
+ * Reinstall whenever the manifest or lockfile differs from the last install.
+ */
+function ensureInstalled(cwd: string): void {
+  const hash = createHash("sha256");
+  for (const name of LOCK_FILES) {
+    const path = join(cwd, name);
+    hash.update(`${name}\0`);
+    if (existsSync(path)) hash.update(readFileSync(path));
+  }
+  const key = hash.digest("hex");
+  if (installedFor.get(cwd) === key) return;
+  install(cwd);
+  installedFor.set(cwd, key);
+}
+
 function resetTo(cwd: string, sha: string): void {
   git(cwd, ["checkout", "-q", "-f", "--detach", sha]);
   git(cwd, ["clean", "-fdq", "-e", "node_modules", "-e", "**/node_modules"]);
@@ -316,6 +350,11 @@ async function main(): Promise<void> {
     arg("--out", join(repoRoot, "plans/notes/benchmark/R0.json")),
   );
   if (!reposArg) throw new Error("--repos name=url,... is required");
+  const casesFrom = arg("--cases");
+  const earlier = casesFrom
+    ? (JSON.parse(readFileSync(casesFrom, "utf8")) as { cases: CaseResult[] })
+        .cases
+    : null;
 
   process.env.PRISM_HOME = join(work, "prism-home");
   mkdirSync(process.env.PRISM_HOME, { recursive: true });
@@ -339,22 +378,40 @@ async function main(): Promise<void> {
       // Full clone: SZZ blames many old blobs, and a blobless clone fetches each.
       execFileSync("git", ["clone", "-q", url, clone], { stdio: "inherit" });
     }
-    const commits = commitsInWindow(clone, windowDays);
-    const candidates = mineRegressions(clone, commits, perRepo).slice(
-      0,
-      perRepo,
-    );
-    const exclude = new Set([
-      ...candidates.map((c) => c.bad),
-      ...candidates.map((c) => c.fix),
-    ]);
-    const controls = pickControls(clone, commits, exclude, candidates.length);
+    let candidates: Candidate[];
+    let controls: { sha: string }[];
+    if (earlier) {
+      const mine = earlier.filter(
+        (c) => c.repo === name && c.commit !== "install",
+      );
+      candidates = mine
+        .filter((c) => c.kind === "regression")
+        .map((c) => ({
+          bad: c.commit,
+          fix: c.fixedBy ?? "",
+          fixSubject: c.fixSubject ?? "",
+          fixFiles: c.fixFiles ?? [],
+        }));
+      controls = mine
+        .filter((c) => c.kind === "control")
+        .map((c) => ({ sha: c.commit }));
+    } else {
+      const commits = commitsInWindow(clone, windowDays);
+      candidates = mineRegressions(clone, commits, perRepo).slice(0, perRepo);
+      const exclude = new Set([
+        ...candidates.map((c) => c.bad),
+        ...candidates.map((c) => c.fix),
+      ]);
+      controls = pickControls(clone, commits, exclude, candidates.length);
+    }
     console.log(
       `${name}: ${candidates.length} regressions, ${controls.length} controls`,
     );
 
     const wt = join(work, "wt", name);
     if (!existsSync(wt)) {
+      // A run that was stopped can leave the worktree registered but gone.
+      git(clone, ["worktree", "prune"]);
       git(clone, ["worktree", "add", "-q", "--detach", wt, "HEAD"]);
     }
     if (!existsSync(join(wt, "node_modules"))) {
@@ -431,6 +488,7 @@ async function main(): Promise<void> {
       };
       try {
         applyAsDirty(wt, item.sha);
+        ensureInstalled(wt);
         const opened = Prism.create().openRepository(wt);
         if (!opened.ok) throw new Error(opened.error.message);
         const started = Date.now();
@@ -451,6 +509,7 @@ async function main(): Promise<void> {
 
         // Same steps on the clean parent: what failed before the change is noise.
         resetTo(wt, `${item.sha}^`);
+        ensureInstalled(wt);
         const groups = new Map<string, string[]>();
         for (const p of r.touched.files) {
           const pkg = packageRootFor(wt, p);
