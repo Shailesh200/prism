@@ -3,8 +3,13 @@ import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { describe, expect, it } from "vitest";
 import {
+  claudeHooks,
   claudeManifest,
+  claudeMarketplace,
+  claudeRepoManifest,
+  codexManifest,
   cursorManifest,
+  geminiExtension,
   devMcpConfig,
   mcpConfig,
   pluginDefinition,
@@ -211,5 +216,36 @@ describe("manifests", () => {
       readFileSync(join(root, "../mcp-server/package.json"), "utf8"),
     ) as { version: string };
     expect(pluginDefinition(mcp.version).version).toBe(mcp.version);
+  });
+
+  it("commits the Claude plugin `/plugin marketplace add Shailesh200/prism` installs (M-107)", () => {
+    // build-pack writes these; a stale copy here means a build was not committed.
+    const read = (path: string) =>
+      JSON.parse(readFileSync(join(root, path), "utf8")) as unknown;
+    expect(read(".claude-plugin/plugin.json")).toEqual(
+      claudeRepoManifest(pluginDefinition("ignored")),
+    );
+    expect(read(".claude-plugin/plugin.json")).not.toHaveProperty("version");
+    expect(read(".mcp.json")).toEqual(mcpConfig());
+    expect(read("hooks/hooks.json")).toEqual(claudeHooks());
+    const market = read("../../.claude-plugin/marketplace.json") as {
+      plugins: { name: string; source: string }[];
+    };
+    expect(market).toEqual(claudeMarketplace(def, "./packages/plugin"));
+    // The entry name and the manifest name must match, or install fails.
+    expect(market.plugins[0]?.name).toBe(claudeRepoManifest(def).name);
+  });
+
+  it("gives Codex and Gemini CLI the same identity and launch line", () => {
+    const codex = codexManifest(def);
+    const gemini = geminiExtension(def);
+    for (const key of ["name", "version", "description"]) {
+      expect(codex[key]).toEqual(def[key as keyof typeof def]);
+      expect(gemini[key]).toEqual(def[key as keyof typeof def]);
+    }
+    expect(codex.skills).toBe("./skills/");
+    expect(gemini.mcpServers).toEqual(
+      (mcpConfig() as { mcpServers: unknown }).mcpServers,
+    );
   });
 });

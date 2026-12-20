@@ -21,7 +21,7 @@ import {
   type PrismError,
   type Result,
 } from "@repo-prism/shared";
-import { detectHosts } from "../install/hosts.js";
+import { detectHosts, INSTALL_HOSTS } from "../install/hosts.js";
 import type { CommandContext, CommandHandler } from "../runtime.js";
 import { wrap } from "../table.js";
 import { defaultLayout, HOST_NAMES, runInstall } from "./install.js";
@@ -172,7 +172,9 @@ export const startCommand: CommandHandler = async (context) => {
   let installed: readonly string[] = [];
   if (hosts.length === 0) {
     lines.push(
-      "No coding agent found (Claude Code, Cursor, Codex, opencode). Indexing anyway; run `prism install <client>` once one is set up.",
+      `No coding agent found (${INSTALL_HOSTS.filter((host) => host !== "agents-md")
+        .map((host) => HOST_NAMES[host])
+        .join(", ")}). Indexing anyway; run \`prism install <client>\` once one is set up.`,
     );
   } else {
     const layout = defaultLayout();

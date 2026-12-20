@@ -95,6 +95,80 @@ export function claudeManifest(def: PluginDefinition): Record<string, unknown> {
 }
 
 /**
+ * The Claude Code plugin committed at `packages/plugin` for
+ * `/plugin marketplace add Shailesh200/prism` (code.claude.com/docs/en/plugin-marketplaces).
+ * No `version`, so Claude Code versions it by commit, and no file lists:
+ * `commands/`, `skills/`, `hooks/hooks.json` and `.mcp.json` are found by
+ * their default paths.
+ */
+export function claudeRepoManifest(
+  def: PluginDefinition,
+): Record<string, unknown> {
+  const { version: _version, commands: _commands, ...rest } =
+    claudeManifest(def);
+  return rest;
+}
+
+/** A Claude Code marketplace listing the one plugin at `source`. */
+export function claudeMarketplace(
+  def: PluginDefinition,
+  source: string,
+): Record<string, unknown> {
+  return {
+    $schema: "https://anthropic.com/claude-code/marketplace.schema.json",
+    name: def.name,
+    description: def.description,
+    owner: def.author,
+    plugins: [
+      {
+        name: def.name,
+        description: def.description,
+        source,
+        category: "productivity",
+        homepage: def.homepage,
+      },
+    ],
+  };
+}
+
+/** Codex's plugin manifest (developers.openai.com/codex/plugins/build). */
+export function codexManifest(def: PluginDefinition): Record<string, unknown> {
+  return {
+    name: def.name,
+    version: def.version,
+    description: def.description,
+    author: def.author,
+    homepage: def.homepage,
+    repository: def.repository,
+    license: def.license,
+    keywords: [...def.keywords],
+    skills: "./skills/",
+    interface: {
+      displayName: "Prism",
+      shortDescription: "Context before the edit, a receipt after it",
+      developerName: def.author.name,
+      category: "Coding",
+      websiteURL: def.homepage,
+    },
+  };
+}
+
+/**
+ * Gemini CLI extension manifest (geminicli.com/docs/extensions/reference);
+ * Qwen Code installs the same format.
+ */
+export function geminiExtension(
+  def: PluginDefinition,
+): Record<string, unknown> {
+  return {
+    name: def.name,
+    version: def.version,
+    description: def.description,
+    mcpServers: (mcpConfig() as { mcpServers: unknown }).mcpServers,
+  };
+}
+
+/**
  * How a host launches the Prism MCP server.
  *
  * Deliberately byte-identical to `packages/mcp-server/mcp-install.json`, which

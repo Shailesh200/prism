@@ -9,6 +9,24 @@ reviewing a pull request means impact analysis before opinion, or that editing
 unfamiliar code means checking what depends on it first. That is what these
 skills say.
 
+## Install in Claude Code
+
+The Prism MCP server must be on your `PATH` first (`npm i -g @prismapp/mcp-server`), then:
+
+```
+/plugin marketplace add Shailesh200/prism
+/plugin install prism@prism
+```
+
+Or in one step on Claude Code 2.1.275 or later:
+
+```
+/plugin install prism --marketplace Shailesh200/prism
+```
+
+The repository's `.claude-plugin/marketplace.json` points at this folder.
+`prism install claude` does the same without the marketplace.
+
 ## What is in it
 
 | Skill | For |

@@ -155,6 +155,27 @@ describe("prism-hook", () => {
     }
   });
 
+  it("answers Cursor's hooks.json in its own shape (M-107)", () => {
+    const { home, cwd } = layout({
+      orientation: "Prism · demo: a library.",
+      offLimits: [],
+      needsSignOff: [],
+      hookArmed: false,
+    });
+    const result = spawnSync(process.execPath, [hook, "session", "cursor"], {
+      input: JSON.stringify({ cwd, session_id: "c-1" }),
+      encoding: "utf8",
+      env: hookEnv(home, home, { CLAUDE_PROJECT_DIR: "" }),
+    });
+    expect(result.status).toBe(0);
+    const out = JSON.parse(result.stdout) as Record<string, unknown>;
+    expect(Object.keys(out)).toEqual(["additional_context"]);
+    expect(out.additional_context).toContain("a library");
+    expect(out.additional_context).toContain(
+      "call receipt and report its verdict",
+    );
+  });
+
   it("starts the graph daemon with this repository warm (M-095)", async () => {
     const { home, cwd } = layout({
       orientation: "Prism · demo",

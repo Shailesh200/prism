@@ -1,0 +1,11 @@
+{
+  "mcpServers": {
+    "prism": {
+      "command": "prism-mcp",
+      "args": [],
+      "env": {
+        "NODE_USE_SYSTEM_CA": "1"
+      }
+    }
+  }
+}

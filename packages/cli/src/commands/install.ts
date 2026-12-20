@@ -1,7 +1,7 @@
 /**
  * `prism install | uninstall | upgrade` (plan §2.1, §3.1a, §3.3).
  *
- *   prism install <claude|cursor|codex|opencode|all> [--project|--user] [--local <checkout>]
+ *   prism install <host|all> [--project|--user] [--local <checkout>]
  *   prism uninstall [--purge]
  *   prism upgrade
  *
@@ -52,14 +52,26 @@ import { wipe1x } from "../install/wipe.js";
 import type { CommandContext, CommandHandler } from "../runtime.js";
 import { wrap } from "../table.js";
 
-const USAGE =
-  "Usage: prism install <claude|cursor|codex|opencode|all> [--project|--user] [--local <checkout>]";
+const USAGE = `Usage: prism install <${INSTALL_HOSTS.join("|")}|all> [--project|--user] [--local <checkout>]`;
 
 export const HOST_NAMES: Record<InstallHost, string> = {
   claude: "Claude Code",
   cursor: "Cursor",
   codex: "Codex",
   opencode: "opencode",
+  "agents-md": "AGENTS.md",
+  gemini: "Gemini CLI",
+  qwen: "Qwen Code",
+  windsurf: "Windsurf (Devin Desktop)",
+  kiro: "Kiro",
+  copilot: "GitHub Copilot CLI",
+  vscode: "Copilot in VS Code",
+  cline: "Cline",
+  amp: "Amp",
+  droid: "Factory Droid",
+  zed: "Zed",
+  kilo: "Kilo Code",
+  goose: "Goose",
 };
 
 /** Codex is only set up where it is configured (`~/.codex` exists). */
@@ -68,7 +80,9 @@ function hostAvailable(host: InstallHost, home: string): boolean {
 }
 
 /** Hosts whose official path is the rule line, so `receipt` is on by default (§5.10). */
-const RECEIPT_HOSTS: readonly InstallHost[] = ["cursor", "codex", "opencode"];
+const RECEIPT_HOSTS: readonly InstallHost[] = INSTALL_HOSTS.filter(
+  (host) => host !== "claude",
+);
 
 function versionAt(packageDir: string): string {
   const path = join(packageDir, "package.json");
@@ -174,7 +188,8 @@ export function layoutLabel(layout: SourceLayout): string {
 }
 
 function hostsFrom(arg: string | undefined): InstallHost[] | undefined {
-  if (arg === "all") return [...INSTALL_HOSTS];
+  // `all` is every agent; the AGENTS.md block is asked for by name.
+  if (arg === "all") return INSTALL_HOSTS.filter((host) => host !== "agents-md");
   return INSTALL_HOSTS.includes(arg as InstallHost)
     ? [arg as InstallHost]
     : undefined;
@@ -251,7 +266,7 @@ export async function runInstall(run: InstallRun) {
     enableReceipt(run.env)
   )
     notes.push(
-      "Enabled the `receipt` MCP tool (extraTools) for the Cursor/Codex/opencode rule path.",
+      "Enabled the `receipt` MCP tool (extraTools) for the hosts that follow the prepare/receipt rule.",
     );
   const key = (file: InstallFile) =>
     `${file.kind}:${file.path}:${"key" in file ? file.key.join(".") : ""}`;
@@ -274,7 +289,7 @@ export async function runInstall(run: InstallRun) {
     root: run.root,
     ...(run.layout.source ? { source: run.layout.source } : {}),
     files: [...merged.values()].map((file) =>
-      file.kind === "json-key" ? { ...file, key: [...file.key] } : file,
+      "key" in file ? { ...file, key: [...file.key] } : file,
     ),
   };
   if (installed.length > 0) writeInstallRecord(record, run.env);
