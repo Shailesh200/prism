@@ -91,6 +91,12 @@ export function installCopyTarget(command: string): string | undefined {
   if (/prism-mcp|mcp-server/i.test(text) || /mcpServers/i.test(text))
     return "mcp";
   if (/mcp_servers/i.test(text) || /claude mcp add/i.test(text)) return "mcp";
+  // Hand-config shapes for Zed, Copilot in VS Code and Goose.
+  if (/context_servers|"servers"\s*:|^\s*extensions\s*:/im.test(text))
+    return "mcp";
+  // `prism install <agent>`: keep which agent, so installs per agent show up.
+  const agent = /\bprism install ([a-z][a-z0-9-]*)/i.exec(text)?.[1];
+  if (agent) return `cli:${agent.toLowerCase()}`;
   if (/@(?:prismapp|repo-prism)\/cli|\bprism (?:doctor|install)\b/i.test(text))
     return "cli";
   if (/@repo-prism\/core/.test(text)) return "core";
@@ -149,6 +155,15 @@ export function classifyClick(input: {
       return { name: prismhqEvents.changelogVersion, target: version };
     }
     return undefined;
+  }
+
+  // A release post (`/changelog/2-1-0`) counts as opening that version.
+  const post = /^\/changelog\/(\d+)-(\d+)-(\d+)$/.exec(path);
+  if (post) {
+    return {
+      name: prismhqEvents.changelogVersion,
+      target: `${post[1]}.${post[2]}.${post[3]}`,
+    };
   }
 
   const agent = /^\/install\/([a-z0-9-]+)$/.exec(path);

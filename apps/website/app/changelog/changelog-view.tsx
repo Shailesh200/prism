@@ -16,6 +16,7 @@ import {
 } from "@/lib/changelog-pages";
 import { formatPublished, publishedTimes } from "@/lib/release-times";
 import { GITHUB } from "@/lib/github";
+import { posts } from "@/.source/server";
 import { HashToPage } from "./hash-to-page";
 
 function Rich({ text }: { text: string }) {
@@ -196,6 +197,14 @@ function PublishedAt({ at }: { at: string | undefined }) {
 }
 
 /** One page of the changelog: up to PER_PAGE versions, newest first. */
+/** The release post for a version (`2.1.0` -> `2-1-0`), when one exists. */
+function postSlug(version: string): string | undefined {
+  const slug = version.replace(/\./g, "-");
+  return posts.some((entry) => entry.info.path.replace(/\.mdx$/, "") === slug)
+    ? slug
+    : undefined;
+}
+
 export async function ChangelogView({ page }: { page: number }) {
   const [entries, times] = await Promise.all([
     changelogEntries(),
@@ -250,10 +259,10 @@ export async function ChangelogView({ page }: { page: number }) {
                   ) : null}
                   <PublishedAt at={times[current.version]} />
                   <Pill tone="ok">current</Pill>
-                  {current.version === "2.0.0" ? (
+                  {postSlug(current.version) ? (
                     <p className="mt-3">
-                      <Link href="/changelog/2-0-0">
-                        Read the 2.0 release notes
+                      <Link href={`/changelog/${postSlug(current.version)}`}>
+                        Read the {current.version} release notes
                       </Link>
                     </p>
                   ) : null}

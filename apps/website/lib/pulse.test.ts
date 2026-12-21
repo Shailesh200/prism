@@ -17,7 +17,18 @@ describe("pulse", () => {
     expect(installCopyTarget("claude mcp add prism -- prism-mcp")).toBe("mcp");
     expect(
       installCopyTarget("npm install -g @prismapp/cli && prism install claude"),
-    ).toBe("cli");
+    ).toBe("cli:claude");
+    expect(installCopyTarget("npm install -g @prismapp/cli")).toBe("cli");
+    expect(installCopyTarget("prism install gemini")).toBe("cli:gemini");
+    expect(
+      installCopyTarget(
+        '{ "context_servers": { "prism": { "command": "prism-mcp" } } }',
+      ),
+    ).toBe("mcp");
+    expect(installCopyTarget('{ "servers": { "prism": {} } }')).toBe("mcp");
+    expect(installCopyTarget("extensions:\n  prism:\n    type: stdio")).toBe(
+      "mcp",
+    );
     expect(installCopyTarget("npm install @repo-prism/core")).toBe("core");
     expect(installCopyTarget("bun run verify:milestone")).toBe("source");
     expect(installCopyTarget("hello")).toBeUndefined();
@@ -45,6 +56,10 @@ describe("pulse", () => {
     expect(
       classifyClick({ href: "/install", place: "nav", button: true }),
     ).toEqual({ name: "cta_click", target: "/install" });
+    expect(classifyClick({ href: "/changelog/2-1-0", place: "page" })).toEqual({
+      name: prismhqEvents.changelogVersion,
+      target: "2.1.0",
+    });
     expect(classifyClick({ href: "/docs", place: "nav" })).toEqual({
       name: "nav_click",
       target: "/docs",
