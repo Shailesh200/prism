@@ -25,6 +25,7 @@ import {
   packageRootOf,
   type EntryPoints,
 } from "@repo-prism/intelligence";
+import { resolveVerifyPlan } from "@repo-prism/checks";
 import { DEFAULT_MAX_FILE_BYTES } from "@repo-prism/indexer";
 import {
   computeBlastRadius,
@@ -52,6 +53,7 @@ import {
   partialIndexWarning,
   findingsFromGuardFiles,
   withParseConfidence,
+  parseConfidenceOf,
   CodeExplorerTargetSchema,
   classifyFileRole,
   fileRoleLabel,
@@ -64,6 +66,8 @@ import {
   type CodeExplorerReport,
   type CodeExplorerTarget,
   type DnaReport,
+  type SetupReport,
+  languageLabelOf,
   type ExplainAreaSummary,
   type GitActivity,
   type GitCommitRef,
@@ -318,6 +322,12 @@ export type PrismWorkspace = {
   notifyWatchPaths(input: NotifyWatchPathsInput): Result<void, PrismError>;
   getIndexFreshness(): Result<IndexFreshness, PrismError>;
   getDna(): Promise<Result<DnaReport, PrismError>>;
+  /**
+   * What Prism detected and will use, no config needed (M-109, F4): languages
+   * with their parse confidence, package manager, test runners, checks.
+   * Requires `index()`.
+   */
+  getSetupReport(): Promise<Result<SetupReport, PrismError>>;
   /**
    * Workspace stack rollup, or a single package profile when `packageId`
    * / session selection is set (M-041 Mono-v1).
@@ -1316,6 +1326,44 @@ export function createWorkspace(options: {
             : {}),
         }),
       );
+    },
+    async getSetupReport() {
+      const gate = ensureImpact();
+      if (!gate.ok) return gate;
+      const dna = await this.getDna();
+      if (!dna.ok) return dna;
+      const counts = new Map<string, { files: number; text: number }>();
+      for (const f of gate.value.files) {
+        if (f.status !== "analyzed") continue;
+        const language = languageLabelOf(f.path);
+        const row = counts.get(language) ?? { files: 0, text: 0 };
+        row.files += 1;
+        if (parseConfidenceOf(f.pluginId) === "text") row.text += 1;
+        counts.set(language, row);
+      }
+      const plan = await resolveVerifyPlan(rootPath);
+      const pm = dna.value.packageManager ?? workspacePackageManager(rootPath);
+      return ok({
+        languages: [...counts]
+          .map(([language, row]) => ({
+            language,
+            files: row.files,
+            confidence:
+              row.text > 0 ? ("text" as const) : ("parsed" as const),
+          }))
+          .sort((a, b) => b.files - a.files || a.language.localeCompare(b.language)),
+        ...(dna.value.packageManager ? { packageManager: dna.value.packageManager } : {}),
+        testRunners: dna.value.testRunners,
+        frameworks: dna.value.frameworks,
+        checks: plan.steps.map((step) => ({
+          name: step.name,
+          command:
+            step.kind === "package-script"
+              ? `${pm} run ${step.script}`
+              : step.argv.join(" "),
+        })),
+        missingChecks: plan.absent,
+      });
     },
     async getStackProfile(profileOptions) {
       const rollup = await loadWorkspaceRollup();

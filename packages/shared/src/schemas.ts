@@ -1035,6 +1035,30 @@ export const DnaReportSchema = z.object({
 
 export type DnaReport = z.infer<typeof DnaReportSchema>;
 
+/**
+ * What Prism detected and will use, with no user config (M-109, F4): parsed
+ * languages and how, package manager, test runners and the check commands
+ * `receipt` runs.
+ */
+export const SetupReportSchema = z.object({
+  languages: z.array(
+    z.object({
+      language: z.string().min(1),
+      files: z.number().int().nonnegative(),
+      confidence: ParseConfidenceSchema,
+    }),
+  ),
+  packageManager: z.string().optional(),
+  testRunners: z.array(z.string()),
+  frameworks: z.array(z.string()),
+  checks: z.array(z.object({ name: z.string().min(1), command: z.string().min(1) })),
+  missingChecks: z.array(
+    z.object({ name: z.string().min(1), reason: z.string().min(1) }),
+  ),
+});
+
+export type SetupReport = z.infer<typeof SetupReportSchema>;
+
 export const FeatureInfoSchema = z.object({
   id: z.string().min(1),
   name: z.string().min(1),

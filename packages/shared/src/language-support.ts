@@ -76,3 +76,21 @@ export function withParseConfidence<
     ],
   };
 }
+
+const PLUGIN_LANGUAGE: ReadonlyArray<readonly [RegExp, string]> = [
+  [/\.vue$/i, "Vue"],
+  [/\.svelte$/i, "Svelte"],
+  [/\.astro$/i, "Astro"],
+  [/\.(?:tf|hcl)$/i, "Terraform"],
+  [/(?:^|\/)(?:Dockerfile|Containerfile)[^/]*$|\.dockerfile$/i, "Dockerfile"],
+  [/\.(?:sh|bash|zsh|ksh)$/i, "Shell"],
+  [/\.ya?ml$/i, "YAML (CI, Compose, Kubernetes)"],
+];
+
+/** Display language of an analysed file, for the setup report (M-109). */
+export function languageLabelOf(path: string): string {
+  const source = sourceLanguageOf(path);
+  if (source) return source;
+  for (const [re, name] of PLUGIN_LANGUAGE) if (re.test(path)) return name;
+  return /\.([^./]+)$/.exec(path)?.[1] ?? "other";
+}

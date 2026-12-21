@@ -113,7 +113,7 @@ export const capabilities = defineTool({
   name: "capabilities",
   title: "Capabilities",
   description:
-    "List every Core analysis capability with availability and a reason when unavailable. Use this to tell 'not supported by this build' apart from a real failure.",
+    "List every Core analysis capability with availability and a reason when unavailable, plus `setup` once indexed: detected languages with parse confidence (parsed or text), package manager, test runners and the check commands receipt runs. Use this to tell 'not supported by this build' apart from a real failure.",
   inputSchema: {},
   async call({ workspace }) {
     const status = workspace.status();
@@ -131,8 +131,11 @@ export const capabilities = defineTool({
           }),
     }));
 
+    // Auto-configure (M-109): what was detected and will be used, no config.
+    const setup = await workspace.getSetupReport();
     return ok({
       capabilities: coreEntries,
+      ...(setup.ok ? { setup: setup.value } : {}),
     });
   },
 });

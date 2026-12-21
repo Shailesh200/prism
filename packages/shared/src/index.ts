@@ -371,6 +371,7 @@ export {
   GuardSessionSchema,
   ExplainAreaSummarySchema,
   DnaReportSchema,
+  SetupReportSchema,
   RankedDomainSchema,
   FeatureInfoSchema,
   FileInventoryEntrySchema,
@@ -537,6 +538,7 @@ export {
   type GuardSession,
   type ExplainAreaSummary,
   type DnaReport,
+  type SetupReport,
   type FeatureInfo,
   type FileInventory,
   type FileInventoryEntry,
@@ -614,6 +616,7 @@ export {
 } from "./stack.js";
 export {
   isSupportedSourcePath,
+  languageLabelOf,
   parseConfidenceOf,
   sourceLanguageOf,
   SUPPORTED_SOURCE_EXT,
