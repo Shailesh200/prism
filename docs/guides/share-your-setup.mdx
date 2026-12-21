@@ -82,7 +82,7 @@ Agents that run elsewhere need nothing from Prism beyond the repository:
 - **Claude Code on the web** clones the repository and reads `.claude/` and
   `.mcp.json`. Commit the files `prism setup apply` wrote, or run
   `prism setup apply --yes` in the environment's setup script.
-- **GitHub Actions**: add a step `npx -y @repo-prism/cli setup apply --yes`
+- **GitHub Actions**: install Prism in the workflow, then add a step `prism setup apply --yes`
   before the agent step, or commit the applied files.
 - **Agent SDK**: with `settingSources: ["project"]` the SDK reads the
   repository's `.claude/` settings, agents and skills that apply wrote.
