@@ -109,7 +109,7 @@ Use **1** vs **2** carefully in CI: a typo must not look like a real finding.
 | `prism lens` | Review lenses shared by every repository: `list`, `add <name>`, `remove <id>`, `override <id> --check … --path … --note …` |
 | `prism habit` | Routines any agent can run through the `habits` tool: `list`, `add "<name>" --step "source: action"…`, `show`, `edit`, `remove` |
 | `prism mode` | The agent session's sticky mode: `dev`, `qa` (test first, then bugs), `architect`, or `off`; text after it is a rule for that session |
-| `prism guideline` | Save a rule this repository follows (`"<text>"` or a repo path), optionally `--mode qa`; stored in `~/.prism/workspaces/<key>/guidelines.json` |
+| `prism guideline` | `list` (default), `add "<text>"` or `add --path <file>` (optionally `--mode qa`), `remove <number>`: rules this repository follows, stored in `~/.prism/workspaces/<key>/guidelines.json`; modes and reviews read them with the guidelines Prism finds in the repo |
 | `prism receipts` | Change receipts the stop hook wrote; `show <n> --as markdown\|svg` for a PR comment or a card |
 | `prism review-comments` | `import <file>`: repeated PR review comments (JSON from `gh api`) become lens facts |
 

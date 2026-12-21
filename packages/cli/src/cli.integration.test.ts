@@ -416,7 +416,7 @@ const ARGUMENTS: Record<string, readonly string[]> = {
   // Dry run by default: lists what it would drop and deletes nothing.
   data: ["prune"],
   remember: ["the fixture keeps widgets in one file"],
-  guideline: ["keep widgets in one file"],
+  guideline: ["add", "keep widgets in one file"],
   // No model call: the plan and estimate only.
   bench: ["setup", "--dry-run"],
   "review-comments": ["import", "no-such-comments.json"],

@@ -355,7 +355,7 @@ List, show, add or remove review lenses (shared by every repository), or overrul
 | `--evidence <ids>` | add: Prism reads it uses, comma-separated (repeatable) |
 | `--trigger <phrase>` | add: a phrase that chooses this lens (repeatable) |
 | `--check <id>` | override: the check to overrule |
-| `--path <file>` | override: the file the finding names |
+| `--path <file>` | A repo file: the one the finding names (lens override) or the one that holds the rule (guideline add) |
 | `--note <text>` | override: why it is fine |
 | `--addon-skill <name>` | add: a skill the agent runs after Prism's review pass |
 | `--addon-instructions <text>` | add: instructions the agent follows after Prism's review pass |
@@ -497,7 +497,7 @@ Save, list or remove repo guidelines that modes and reviews follow
 
 | Option | Meaning |
 |---|---|
-| `--path <file>` | add: a file whose sections are the guideline |
+| `--path <file>` | A repo file: the one the finding names (lens override) or the one that holds the rule (guideline add) |
 | `--mode <mode>` | add: dev, qa, architect or review (repeatable; default all) |
 
 ```bash
@@ -538,26 +538,6 @@ prism habit add "start my day" --step "github: list my open PRs and review reque
 
 ```bash
 prism habit show "start my day"
-```
-
-### `prism guideline <text-or-path...>`
-
-Save a rule this repository follows (text, or a file that holds it) for reviews to check
-
-| Argument | Meaning |
-|---|---|
-| `<text-or-path...>` | The rule, or a repo path |
-
-| Option | Meaning |
-|---|---|
-| `--mode <mode>` | Only for this mode: dev, qa or architect (repeatable) |
-
-```bash
-prism guideline "money is integer cents"
-```
-
-```bash
-prism guideline docs/STYLE.md --mode dev
 ```
 
 ### `prism remember <note...>`

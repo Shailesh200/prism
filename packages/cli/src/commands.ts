@@ -13,7 +13,7 @@ import { habitCommand } from "./commands/habit.js";
 import { strengthCommand } from "./commands/strength.js";
 import { guidelineCommand } from "./commands/guideline.js";
 import { lensCommand } from "./commands/lens.js";
-import { guidelineCommand, modeCommand } from "./commands/mode.js";
+import { modeCommand } from "./commands/mode.js";
 import {
   installCommand,
   uninstallCommand,
@@ -638,7 +638,8 @@ export const COMMANDS: readonly CommandSpec[] = [
       { flags: "--check <id>", description: "override: the check to overrule" },
       {
         flags: "--path <file>",
-        description: "override: the file the finding names",
+        description:
+          "A repo file: the one the finding names (lens override) or the one that holds the rule (guideline add)",
       },
       { flags: "--note <text>", description: "override: why it is fine" },
       {
@@ -680,7 +681,8 @@ export const COMMANDS: readonly CommandSpec[] = [
     options: [
       {
         flags: "--path <file>",
-        description: "add: a file whose sections are the guideline",
+        description:
+          "A repo file: the one the finding names (lens override) or the one that holds the rule (guideline add)",
       },
       {
         flags: "--mode <mode>",
@@ -760,27 +762,6 @@ export const COMMANDS: readonly CommandSpec[] = [
       "prism mode qa",
       "prism mode architect keep the public API",
       "prism mode off",
-    ],
-  },
-  {
-    name: "guideline",
-    group: "Memory",
-    summary:
-      "Save a rule this repository follows (text, or a file that holds it) for reviews to check",
-    handler: guidelineCommand,
-    arguments: [
-      { syntax: "<text-or-path...>", description: "The rule, or a repo path" },
-    ],
-    options: [
-      {
-        flags: "--mode <mode>",
-        description: "Only for this mode: dev, qa or architect (repeatable)",
-        repeatable: true,
-      },
-    ],
-    examples: [
-      'prism guideline "money is integer cents"',
-      "prism guideline docs/STYLE.md --mode dev",
     ],
   },
   {
