@@ -1,5 +1,5 @@
 import { spawn } from "node:child_process";
-import { mkdir, mkdtemp, readFile, rm } from "node:fs/promises";
+import { mkdir, mkdtemp, readFile, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
@@ -300,6 +300,34 @@ describe("prism binary (M-028)", () => {
     }
   }, 60_000);
 
+  it("explain --trace maps a stack trace file to the repo (M-108 C6)", async () => {
+    const dir = await mkdtemp(join(tmpdir(), "prism-trace-"));
+    try {
+      const file = join(dir, "trace.txt");
+      await writeFile(
+        file,
+        "Error: boom\n    at render (/ci/app/src/features/dashboard/Dashboard.ts:1:1)\n    at node:internal/x:1:1\n",
+      );
+      const result = await runCli([
+        "explain",
+        "--trace",
+        file,
+        "--workspace",
+        fixture,
+        "--json",
+      ]);
+      expect(result.code, result.stderr).toBe(0);
+      const frames = JSON.parse(result.stdout).data.frames;
+      expect(frames.map((f: { inRepo: boolean }) => f.inRepo)).toEqual([
+        true,
+        false,
+      ]);
+      expect(frames[0].path).toBe("src/features/dashboard/Dashboard.ts");
+    } finally {
+      await rm(dir, { recursive: true, force: true });
+    }
+  }, 60_000);
+
   it("explain on a path that does not exist is NOT_FOUND", async () => {
     const result = await runCli(["explain", "nope/x", "--workspace", fixture]);
     expect(result.code).toBe(2);
@@ -388,6 +416,10 @@ const ARGUMENTS: Record<string, readonly string[]> = {
   // Dry run by default: lists what it would drop and deletes nothing.
   data: ["prune"],
   remember: ["the fixture keeps widgets in one file"],
+  guideline: ["keep widgets in one file"],
+  // No model call: the plan and estimate only.
+  bench: ["setup", "--dry-run"],
+  "review-comments": ["import", "no-such-comments.json"],
   forget: ["no-such-memory"],
   // Never a real client here: install writes editor configs under the real
   // home. An unknown client exercises the envelope without writing anything.
@@ -400,6 +432,8 @@ const EXPECT_FAILURE = new Set<string>([
   "install",
   // No install record in the test home: "not installed".
   "upgrade",
+  // No such export file: a validation error, nothing learned.
+  "review-comments",
 ]);
 
 describe("every command (M-029)", () => {

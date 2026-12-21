@@ -106,7 +106,7 @@ function capBuffer(text: string): string {
   return text.slice(text.length - VERIFY_MAX_BUFFER);
 }
 
-function commandOnPath(
+export function commandOnPath(
   bin: string,
   env: NodeJS.ProcessEnv = process.env,
 ): boolean {

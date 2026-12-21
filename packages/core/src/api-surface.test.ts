@@ -65,6 +65,7 @@ const WORKSPACE_METHODS = [
   "status",
   "stopWatch",
   "testImpact",
+  "traceToCode",
   "unmuteFinding",
 ] as const;
 

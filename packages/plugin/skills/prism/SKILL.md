@@ -9,6 +9,21 @@ Prism answers from a local, resolved dependency graph, not from whichever
 files happen to be open. The user cannot see tool output: say what you found
 in a line or two, and cite paths.
 
+## `/prism` with no task: the guide
+
+Call `capabilities` and `workspace_status`, then print a short guide for this
+repository, one line each:
+
+- Index: fresh or stale, counts, last indexed.
+- Modes: `/prism-dev` (write code), `/prism-qa` (test first, then bugs),
+  `/prism-architect` (plan); `/prism-mode off`. A mode stays for the session.
+- Review: `/prism-review [lens…] [instructions]`, `/prism-impact`, `/prism-check`.
+- Habits: how many are saved (`habits` with no name lists them); `/prism-habit`.
+- Guidelines: whether `/prism-guideline` rules exist for this repo.
+- Setup file: whether `prism.setup.json` is at the repository root.
+- Three suggestions: the `suggestions` field of `capabilities` (features this
+  user has not used yet), as given.
+
 ## Before an edit
 
 A `Prism · prepare` block in context already holds the files, signatures, line
@@ -99,7 +114,9 @@ For a high-risk change, or `/prism-review --deep`:
 ## Lenses
 
 Prism injects one lens per session (Architect for a feature, plan or PR; QA
-for finding bugs; Dev for a daily fix; a lens the user names wins). Follow its
+for tests and bugs; Dev for a daily fix; a lens the user names wins). A mode
+(`/prism-dev`, `/prism-qa`, `/prism-architect`) keeps that lens for the whole
+session; text after the command is a rule for the session. Follow its
 procedure until the task is done. `guard_session` with `review: true` checks the
 change against it. Manage lenses with `prism lens` in a terminal.
 

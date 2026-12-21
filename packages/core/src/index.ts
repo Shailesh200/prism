@@ -6,6 +6,15 @@ export {
   type IndexedWorkspace,
 } from "./indexed-roots.js";
 export { readChangedPaths, type ChangedPaths } from "./git/changed-paths.js";
+export {
+  OUTCOME_WINDOW_DAYS,
+  outcomeKind,
+  parseUnifiedHunks,
+  pastMissReasons,
+  readDiffRanges,
+  scanOutcomes,
+  type OutcomeScan,
+} from "./git/outcomes.js";
 export type { PrismGitignoreStatus } from "./git/prism-gitignore.js";
 export { loadPrismConfig, loadPrismConfigSync } from "./prism-config-load.js";
 export { writePrismConfig } from "./prism-config-write.js";

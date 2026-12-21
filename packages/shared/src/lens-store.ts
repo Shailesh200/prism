@@ -23,10 +23,12 @@ import {
   LensCheckIdSchema,
   LensDefinitionSchema,
   LensFactSchema,
+  LensMissSchema,
   LensReviewRecordSchema,
   type LensDefinition,
   type LensEvidence,
   type LensFact,
+  type LensMiss,
   type LensReviewRecord,
   type LensVerdictValue,
   type LensView,
@@ -42,6 +44,10 @@ const StoreSchema = z.object({
   lenses: z.array(LensDefinitionSchema),
   facts: z.array(LensFactSchema),
   reviews: z.array(LensReviewRecordSchema),
+  /** Changes Prism passed that a later commit reverted or fixed (M-105). */
+  misses: z.array(LensMissSchema).optional(),
+  /** HEAD the outcome scan last read history up to (M-105). */
+  learnedThrough: z.string().optional(),
 });
 export type LensStore = z.infer<typeof StoreSchema>;
 
@@ -49,6 +55,8 @@ const DefinitionsSchema = z.object({ lenses: z.array(LensDefinitionSchema) });
 const WorkspaceSchema = z.object({
   facts: z.array(LensFactSchema).default([]),
   reviews: z.array(LensReviewRecordSchema).default([]),
+  misses: z.array(LensMissSchema).default([]),
+  learnedThrough: z.string().optional(),
 });
 
 /** Per-repository facts and reviews. */
@@ -137,6 +145,8 @@ export async function readLensStore(
   const local = WorkspaceSchema.parse({
     facts: workspace.value?.facts ?? [],
     reviews: workspace.value?.reviews ?? [],
+    misses: workspace.value?.misses ?? [],
+    learnedThrough: workspace.value?.learnedThrough,
   });
   // 1.x kept definitions per workspace. They are never read in 2.0 (§3.1a):
   // definitions come only from the global file.
@@ -144,6 +154,8 @@ export async function readLensStore(
     lenses: definitions.value?.lenses ?? [],
     facts: local.facts,
     reviews: local.reviews,
+    misses: local.misses,
+    ...(local.learnedThrough ? { learnedThrough: local.learnedThrough } : {}),
   };
 }
 
@@ -163,6 +175,8 @@ async function writeLensStore(
   await atomicWrite(lensStorePath(workspaceRoot, env), {
     facts: store.facts,
     reviews: store.reviews,
+    misses: store.misses ?? [],
+    ...(store.learnedThrough ? { learnedThrough: store.learnedThrough } : {}),
   });
 }
 
@@ -177,13 +191,14 @@ const ARCHITECT_PROCEDURE = `You are the Architect lens: the senior pass on stru
 
 Never cut: an accepted decision, an off-limits path, or a boundary the repo already enforces.`;
 
-const QA_PROCEDURE = `You are the QA lens. Find bugs. Do not redesign the feature.
+const QA_PROCEDURE = `You are the QA lens. Prove the change with a test, then find bugs. Do not redesign the feature.
 
 1. Read the code the task names and the tests that reach it.
-2. State a concrete failure: the input, what the code does, what goes wrong, and who it hits.
-3. A bug with no test is still open. Name the test that should fail, or say that none reaches the file.
-4. Check the edges the change did not touch but that depend on it: empty, duplicate, the wrong type.
-5. Stop at findings. Each one cites a path. No new framework and no drive-by refactor.
+2. Write the missing test first: the case the change must handle, in the test file beside the code, in that file's style.
+3. Run it with the repo's own test command and report the result. A test that was never run is not proof.
+4. Then find bugs. State a concrete failure: the input, what the code does, what goes wrong, and who it hits.
+5. Check the edges the change did not touch but that depend on it: empty, duplicate, the wrong type. A bug with no test is still open: name the test that should fail.
+6. Stop at tests and findings. Each finding cites a path. No new framework and no drive-by refactor.
 
 A green command on the wrong files is not proof.`;
 
@@ -207,6 +222,7 @@ Never cut: validation, error handling, security, or anything the user asked for.
 const SHIPPED_PROCEDURES: Readonly<Record<string, readonly string[]>> = {
   architect: ["c2e2d07ca8d94bc8"],
   dev: ["a98537cbcd7a4d2b", "bded35890e81e4ed"],
+  qa: ["45971f9e8aeaf26b"],
 };
 
 function shippedProcedure(id: string, procedure: string): boolean {
@@ -606,9 +622,9 @@ export async function seedLenses(
   );
   const kept = store.facts.filter((row) => row.origin !== "seeded");
   const next: LensStore = {
+    ...store,
     lenses,
     facts: [...kept, ...(await seedFactsFrom(source))],
-    reviews: store.reviews,
   };
   await writeLensStore(source.rootPath, next, env);
   return next;
@@ -842,6 +858,7 @@ export async function removeLens(
     throw new Error("Inherited lenses stay. Edit one instead of deleting it.");
   }
   const next: LensStore = {
+    ...store,
     lenses: store.lenses.filter((row) => row.id !== id),
     facts: store.facts.filter((row) => row.lens !== id),
     reviews: store.reviews.filter((row) => row.lens !== id),
@@ -954,4 +971,85 @@ export async function addLensOverrule(
   lenses[index] = updated;
   await writeLensStore(workspaceRoot, { ...store, lenses }, env);
   return updated;
+}
+
+/** Misses kept per repository; the oldest go first. */
+const MISSES_MAX = 500;
+
+/**
+ * Record outcome misses (M-105) and how far history was read. A miss already
+ * stored for the same commit and file is not added twice.
+ */
+export async function recordLensMisses(
+  workspaceRoot: string,
+  misses: readonly LensMiss[],
+  learnedThrough: string | undefined,
+  env: NodeJS.ProcessEnv = process.env,
+): Promise<LensMiss[]> {
+  const store = await readLensStore(workspaceRoot, env);
+  const known = new Set(
+    (store.misses ?? []).map((row) => `${row.commit}\0${row.path}`),
+  );
+  const added = misses.filter((row) => {
+    const key = `${row.commit}\0${row.path}`;
+    if (known.has(key)) return false;
+    known.add(key);
+    return true;
+  });
+  if (added.length === 0 && learnedThrough === store.learnedThrough) {
+    return [];
+  }
+  await writeLensStore(
+    workspaceRoot,
+    {
+      ...store,
+      misses: [...(store.misses ?? []), ...added].slice(-MISSES_MAX),
+      ...(learnedThrough ? { learnedThrough } : {}),
+    },
+    env,
+  );
+  return added;
+}
+
+/**
+ * Add learned facts (M-105, imported review comments). A fact with the same
+ * lens and text is kept once; unknown lens ids are dropped.
+ */
+export async function addLearnedFacts(
+  workspaceRoot: string,
+  facts: readonly {
+    readonly lens: string;
+    readonly text: string;
+    readonly source?: string;
+  }[],
+  env: NodeJS.ProcessEnv = process.env,
+): Promise<LensFact[]> {
+  const store = await readLensStore(workspaceRoot, env);
+  const lenses = store.lenses.length > 0 ? store.lenses : DEFAULT_LENSES;
+  const known = new Set(lenses.map((row) => row.id));
+  const seen = new Set(store.facts.map((row) => `${row.lens}\0${row.text}`));
+  const at = new Date().toISOString();
+  const added: LensFact[] = [];
+  for (const fact of facts) {
+    const text = fact.text.trim().slice(0, 500);
+    const key = `${fact.lens}\0${text}`;
+    if (!text || !known.has(fact.lens) || seen.has(key)) continue;
+    seen.add(key);
+    added.push({
+      id: randomUUID(),
+      lens: fact.lens,
+      text,
+      origin: "learned",
+      ...(fact.source ? { source: fact.source } : {}),
+      createdAt: at,
+    });
+  }
+  if (added.length > 0) {
+    await writeLensStore(
+      workspaceRoot,
+      { ...store, facts: [...store.facts, ...added] },
+      env,
+    );
+  }
+  return added;
 }

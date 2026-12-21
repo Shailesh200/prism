@@ -3,7 +3,10 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { describe, expect, it } from "vitest";
 import {
+  cachedUpdateNotice,
   checkForUpdate,
+  claimAutoUpgrade,
+  compareVersions,
   isLocalCheckout,
   isNewerVersion,
   UPDATE_CHECK_TTL_MS,
@@ -118,5 +121,52 @@ describe("checkForUpdate", () => {
       entry: INSTALLED,
     });
     expect(outcome).toEqual({ kind: "skipped", reason: "disabled" });
+  });
+});
+
+describe("cache-only notice (M-102 §B5)", () => {
+  it("says the line once per version for the hook, once a day for the CLI", () => {
+    const env = home();
+    writeFileSync(
+      join(env.PRISM_HOME as string, "update.json"),
+      JSON.stringify({
+        checkedAt: "2026-12-20T00:00:00.000Z",
+        latest: "2.1.0",
+      }),
+    );
+    const day = () => Date.parse("2026-12-20T10:00:00Z");
+    expect(cachedUpdateNotice("2.1.0", "version", env, day)).toBeUndefined();
+    expect(cachedUpdateNotice("2.0.3", "version", env, day)).toBe(
+      "Prism 2.1.0 available — run `/prism-upgrade` (or `prism upgrade`)",
+    );
+    expect(cachedUpdateNotice("2.0.3", "version", env, day)).toBeUndefined();
+    expect(cachedUpdateNotice("2.0.3", "day", env, day)).toBeDefined();
+    expect(cachedUpdateNotice("2.0.3", "day", env, day)).toBeUndefined();
+    const tomorrow = () => Date.parse("2026-12-21T10:00:00Z");
+    expect(cachedUpdateNotice("2.0.3", "day", env, tomorrow)).toBeDefined();
+    expect(claimAutoUpgrade("2.0.3", env, day)).toBe(true);
+    expect(claimAutoUpgrade("2.0.3", env, day)).toBe(false);
+    expect(claimAutoUpgrade("2.1.0", env, tomorrow)).toBe(false);
+  });
+
+  it("a fresh check keeps the marks, so a version is not announced twice", async () => {
+    const env = home();
+    const path = join(env.PRISM_HOME as string, "update.json");
+    writeFileSync(
+      path,
+      JSON.stringify({
+        checkedAt: "2020-01-01T00:00:00.000Z",
+        latest: "2.1.0",
+        announced: "2.1.0",
+      }),
+    );
+    await checkForUpdate({
+      currentVersion: "2.0.0",
+      env,
+      entry: INSTALLED,
+      fetchImpl: registry("2.1.0", { n: 0 }),
+    });
+    expect(JSON.parse(readFileSync(path, "utf8")).announced).toBe("2.1.0");
+    expect(compareVersions("2.0.0", "1.9.9")).toBe(1);
   });
 });

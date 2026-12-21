@@ -113,6 +113,8 @@ for (const file of [
   "classify-prompt.mjs",
   "prompt-hook.mjs",
   "hook-config.mjs",
+  "tips.mjs",
+  "update-check.mjs",
   "prism-rules.md",
 ]) {
   cpSync(join(root, "hooks", file), join(staging, "hooks", file));

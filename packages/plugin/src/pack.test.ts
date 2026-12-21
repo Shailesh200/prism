@@ -176,11 +176,31 @@ describe("skills-tools contract (plan §10 Phase 1)", () => {
 describe("manifests", () => {
   it("gives Cursor directory strings and Claude an explicit file list", () => {
     expect(cursorManifest(def).skills).toBe("./skills/");
-    expect(claudeManifest(def).commands).toEqual([
-      "./commands/prism-review.md",
-      "./commands/prism-check.md",
-      "./commands/prism-graph.md",
-    ]);
+    expect(claudeManifest(def).commands).toEqual(
+      def.commands.map((id) => `./commands/${id}.md`),
+    );
+    // M-102 §B2: modes, habits, review, index, impact, delete, overview,
+    // guideline, setup, handoff and upgrade, beside the first three.
+    expect(def.commands).toEqual(
+      expect.arrayContaining([
+        "prism-review",
+        "prism-check",
+        "prism-graph",
+        "prism-dev",
+        "prism-qa",
+        "prism-architect",
+        "prism-mode",
+        "prism-habit",
+        "prism-index",
+        "prism-impact",
+        "prism-delete",
+        "prism-overview",
+        "prism-guideline",
+        "prism-setup",
+        "prism-handoff",
+        "prism-upgrade",
+      ]),
+    );
   });
 
   it("carries the same identity into both hosts", () => {

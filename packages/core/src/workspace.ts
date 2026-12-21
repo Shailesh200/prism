@@ -81,6 +81,8 @@ import {
   type PrepareChange,
   type FindingRef,
   type GuardSession,
+  type TraceFrame,
+  type TraceToCode,
   type DependencyGraphDto,
   type GraphSnapshotDto,
   type IndexProgressEvent,
@@ -137,6 +139,14 @@ import {
 import { loadPrismConfigSync } from "./prism-config-load.js";
 import { readChangedPaths, type ChangedPaths } from "./git/changed-paths.js";
 import {
+  TRACE_GIT_CAP,
+  commitsForLine,
+  enclosingSymbol,
+  matchRepoPath,
+  parseStackTrace,
+  trackedFiles,
+} from "./trace.js";
+import {
   addPrismToGitignore,
   checkPrismGitignore,
   type PrismGitignoreStatus,
@@ -150,6 +160,10 @@ import {
 import type { CoChangePartner } from "./git/co-change.js";
 import type { IndexWorkspaceOptions, PrismEnginePorts } from "./ports.js";
 import { feedbackScores } from "@repo-prism/shared/feedback-store";
+import { pastMissReasons } from "./git/outcomes.js";
+
+/** Risk added to a reviewed file with a recorded past miss (M-105). */
+const PAST_MISS_RISK = 20;
 
 /**
  * Coarse path → domain keyword heuristics for `explainArea` (M-048 Phase 5).
@@ -393,6 +407,13 @@ export type PrismWorkspace = {
   getPrismGitignoreStatus(): Promise<PrismGitignoreStatus>;
   /** Add `.prism/` to the workspace `.gitignore`. A write, so never implicit. */
   addPrismToGitignore(): Promise<PrismGitignoreStatus>;
+  /**
+   * Error to code (M-108 C6): each frame of a pasted stack trace or CI log
+   * (JS/TS, Python, Go, Java/Kotlin, C#, Ruby, PHP, Rust) placed in this repo
+   * — file, line, enclosing symbol, recent local commits on that line — and
+   * the blast radius of the innermost in-repo frame. Requires `index()`.
+   */
+  traceToCode(text: string): Promise<Result<TraceToCode, PrismError>>;
   blastRadius(input: {
     kind: "file" | "symbol";
     id: string;
@@ -1507,7 +1528,18 @@ export function createWorkspace(options: {
           };
         })(),
       });
-      return ok(prepared);
+      const missed = await pastMissReasons(lastSnapshot.rootPath);
+      if (missed.size === 0) return ok(prepared);
+      return ok({
+        ...prepared,
+        pack: {
+          ...prepared.pack,
+          files: prepared.pack.files.map((file) => {
+            const reason = missed.get(file.path);
+            return reason ? { ...file, why: [...file.why, reason] } : file;
+          }),
+        },
+      });
     },
     listFindings() {
       const gate = ensureOpen();
@@ -1713,6 +1745,79 @@ export function createWorkspace(options: {
         days: git.days,
       });
     },
+    async traceToCode(text) {
+      const gate = ensureImpact();
+      if (!gate.ok) return gate;
+      const snapshot = gate.value;
+      const parsed = parseStackTrace(text);
+      const notes: string[] = [];
+      if (parsed.length === 0) {
+        notes.push("No stack frames found in the text.");
+        return ok({ frames: [], notes } satisfies TraceToCode);
+      }
+      const repoFiles = [
+        ...new Set([
+          ...snapshot.files.map((f) => f.path),
+          ...trackedFiles(rootPath),
+        ]),
+      ];
+      let gitCalls = 0;
+      const frames: TraceFrame[] = parsed.map((frame) => {
+        const path = matchRepoPath(frame.file, rootPath, repoFiles);
+        if (!path) return { ...frame, inRepo: false, commits: [] };
+        const symbol = enclosingSymbol(snapshot, path, frame.line);
+        const commits =
+          gitCalls++ < TRACE_GIT_CAP
+            ? commitsForLine(rootPath, path, frame.line)
+            : [];
+        return {
+          ...frame,
+          inRepo: true,
+          path,
+          ...(symbol ? { symbol } : {}),
+          commits,
+        };
+      });
+      if (gitCalls > TRACE_GIT_CAP) {
+        notes.push(
+          `Commits looked up for the first ${TRACE_GIT_CAP} in-repo frames only.`,
+        );
+      }
+      // Python prints the innermost call last; every other runtime prints it first.
+      const order = frames.map((_, i) => i);
+      if (frames[0]?.language === "python") order.reverse();
+      const top = order.find((i) => frames[i]!.inRepo);
+      if (top === undefined) {
+        notes.push("No frame matches a file in this repository.");
+        return ok({ frames, notes } satisfies TraceToCode);
+      }
+      const topFrame = frames[top]!;
+      const target = topFrame.symbol
+        ? {
+            kind: "symbol" as const,
+            id: topFrame.symbol.name,
+            path: topFrame.path!,
+          }
+        : { kind: "file" as const, id: topFrame.path! };
+      const supported = ensureSupported(target);
+      const blast = supported.ok
+        ? computeBlastRadius(
+            target,
+            impactContextFor(
+              supported.value,
+              target.kind === "symbol",
+              softImpactCache,
+            ),
+          )
+        : supported;
+      if (!blast.ok) notes.push(`No blast radius: ${blast.error.message}`);
+      return ok({
+        frames,
+        top,
+        ...(blast.ok ? { blast: blast.value } : {}),
+        notes,
+      } satisfies TraceToCode);
+    },
     async blastRadius(input) {
       const gate = ensureSupported(input);
       if (!gate.ok) return gate;
@@ -1815,6 +1920,7 @@ export function createWorkspace(options: {
         judgments.push(...judgeOperational(path, text));
       }
       const items: ChangeReviewItem[] = [];
+      const missed = await pastMissReasons(rootPath);
       const callersOf = new Map<string, string[]>();
       const testsOf = new Map<string, string[]>();
       const calleesOf = calleesByFile(buildDependencyGraph(gate.value).graph);
@@ -1842,7 +1948,10 @@ export function createWorkspace(options: {
         );
         items.push({
           path: blast.value.origin.path ?? path,
-          risk: blast.value.risk,
+          // M-105: a file where a change Prism passed was later reverted or fixed.
+          risk: missed.has(path)
+            ? Math.min(100, blast.value.risk + PAST_MISS_RISK)
+            : blast.value.risk,
           affectedFilesCount: blast.value.affectedFiles.length,
           ...(blast.value.hardAffectedCount !== undefined
             ? { hardAffectedCount: blast.value.hardAffectedCount }
