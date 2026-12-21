@@ -8,6 +8,11 @@ import {
   PRISM_MCP_PACKAGE,
   PRISM_MCP_TRANSPORT,
   PRISM_OPENCODE_JSON_STRING,
+  PRISM_AMP_JSON_STRING,
+  PRISM_COPILOT_JSON_STRING,
+  PRISM_GOOSE_YAML,
+  PRISM_VSCODE_JSON_STRING,
+  PRISM_ZED_JSON_STRING,
 } from "./mcp-install";
 
 const packages = join(process.cwd(), "..", "..", "packages");
@@ -21,6 +26,29 @@ const server = JSON.parse(read("mcp-server", "package.json")) as {
 };
 
 describe("mcp-install", () => {
+  it("gives every host shape the same launch line (M-107)", () => {
+    const entry = (text: string, key: string) =>
+      (JSON.parse(text) as Record<string, { prism: Record<string, unknown> }>)[
+        key
+      ]!.prism;
+    expect(entry(PRISM_VSCODE_JSON_STRING, "servers")).toEqual({
+      type: "stdio",
+      ...PRISM_MCP_TRANSPORT,
+    });
+    expect(entry(PRISM_COPILOT_JSON_STRING, "mcpServers")).toMatchObject({
+      type: "local",
+      tools: ["*"],
+      ...PRISM_MCP_TRANSPORT,
+    });
+    expect(entry(PRISM_ZED_JSON_STRING, "context_servers")).toEqual(
+      PRISM_MCP_TRANSPORT,
+    );
+    expect(entry(PRISM_AMP_JSON_STRING, "amp.mcpServers")).toEqual(
+      PRISM_MCP_TRANSPORT,
+    );
+    expect(PRISM_GOOSE_YAML).toContain('args: ["-y", "@prismapp/mcp-server"]');
+  });
+
   it("launches the published server package, whose only bin is prism-mcp", () => {
     expect(PRISM_MCP_PACKAGE).toBe("@prismapp/mcp-server");
     expect(server.name).toBe("@repo-prism/mcp-server");

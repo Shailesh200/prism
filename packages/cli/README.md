@@ -26,7 +26,9 @@ npm install -g @prismapp/cli
    ```bash
    prism start
    ```
-   It finds Claude Code, Cursor, Codex and opencode by their config folders.
+   It finds Claude Code, Cursor, Codex, opencode, Gemini CLI, Qwen Code,
+   Windsurf, Kiro, Copilot CLI, Cline, Amp, Factory Droid, Zed, Kilo Code and
+   Goose by their config folders.
    With none found it still indexes; run `prism install <client>` later.
 3. Ask your agent for a change. Prism's `prepare_change` runs first and a
    receipt prints when the agent stops. From a terminal:
@@ -70,7 +72,7 @@ Use **1** vs **2** carefully in CI: a typo must not look like a real finding.
 | Command | Purpose |
 |---|---|
 | `prism start` | Install Prism for every agent found on this machine, index this repository and print its map with what to try next |
-| `prism install <claude\|cursor\|codex\|opencode\|all>` | Connect Prism to an agent: MCP server, hooks, skills, and the prepare/receipt rule (`--project`, `--user`, `--local <checkout>`). Clears 1.x data in `~/.prism` once, keeping valid custom lenses |
+| `prism install <host\|all>` | Connect Prism to an agent (`claude`, `cursor`, `codex`, `opencode`, `gemini`, `qwen`, `windsurf`, `kiro`, `copilot`, `vscode`, `cline`, `amp`, `droid`, `zed`, `kilo`, `goose`; `agents-md` writes only the rule into this repo's AGENTS.md): MCP server, hooks, skills, and the prepare/receipt rule (`--project`, `--user`, `--local <checkout>`). Clears 1.x data in `~/.prism` once, keeping valid custom lenses |
 | `prism uninstall` | Remove everything `prism install` added (`--purge` also deletes `~/.prism` and this repository's `.prism`) |
 | `prism upgrade` | Download the latest npm package when Prism was installed from npm, re-link the recorded agents, and restart the daemon |
 
