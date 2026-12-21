@@ -117,6 +117,72 @@ function message(error) {
   return error instanceof Error ? error.message : String(error);
 }
 
+/**
+ * Hook usage for Pulse (2.1.1). One line of fixed words per event in
+ * `~/.prism/pulse-queue.jsonl`; the MCP server checks each line against
+ * shared/pulse's lists and forwards counts. Never a path, prompt, repo name,
+ * session id or reason. Off with PRISM_PULSE=0, and in CI and tests.
+ */
+const PULSE_QUEUE_MAX = 256 * 1024;
+
+function pulseQueueOn() {
+  const flag = process.env.PRISM_PULSE;
+  if (flag === "0") return false;
+  if (flag === "1") return true;
+  return !(
+    process.env.VITEST ||
+    process.env.BUN_TEST ||
+    process.env.NODE_ENV === "test" ||
+    process.env.CI === "true" ||
+    process.env.GITHUB_ACTIONS === "true"
+  );
+}
+
+/** Which agent ran the hook, from signals the agent sets; otherwise `other`. */
+function hookClient() {
+  if (cursorHost || stringList(input.workspace_roots).length > 0)
+    return "cursor";
+  if (input.host === "opencode") return "opencode";
+  if (process.env.CLAUDE_PROJECT_DIR) return "claude-code";
+  return "other";
+}
+
+function queuePulse(name, fields = {}) {
+  if (!pulseQueueOn()) return;
+  const path = join(home(), "pulse-queue.jsonl");
+  try {
+    if (existsSync(path) && statSync(path).size > PULSE_QUEUE_MAX) return;
+    mkdirSync(dirname(path), { recursive: true });
+    appendFileSync(
+      path,
+      `${JSON.stringify({ name, client: hookClient(), ...fields })}\n`,
+    );
+  } catch (error) {
+    recordEvent({
+      event: "hook.pulse_queue",
+      outcome: "degraded",
+      reason: message(error),
+    });
+  }
+}
+
+/** `/prism-review …` or Claude Code's `<command-name>/prism-review</command-name>`. */
+function slashCommand(text) {
+  const named =
+    /<command-name>\/?(prism(?:-[a-z]+)?)<\/command-name>/.exec(text)?.[1] ??
+    /^\s*\/(prism(?:-[a-z]+)?)(?:\s|$)/.exec(text)?.[1];
+  return named;
+}
+
+/** A receipt's verdict as a Pulse word, or undefined when nothing changed or it is not final. */
+function pulseVerdict(receipt) {
+  if (!receipt || receipt.checksState === "pending") return undefined;
+  if ((receipt.touched?.totalFiles ?? 0) === 0) return undefined;
+  return { proven: "ship", not_proven: "not_proven", failed: "no_ship" }[
+    receipt.verdict
+  ];
+}
+
 /** Same line and rotation as `@repo-prism/shared/events`. */
 /** Append one JSONL line, rotating like `shared/events` (5 MB × 3). */
 function appendRotated(path, line) {
@@ -738,6 +804,8 @@ async function stop() {
       const payload = { systemMessage: text };
       log("receipt (daemon)");
       process.stdout.write(`${JSON.stringify(payload)}\n`);
+      const final = pulseVerdict(answer.value);
+      if (final) queuePulse("hook_stop", { verdict: final });
       recordEvent({
         event: "hook.stop",
         outcome: "ok",
@@ -953,6 +1021,11 @@ async function stopWait() {
     // A pending receipt here means the checks outran their 95 s limit.
     const pending = !settled || settled.checksState === "pending";
     return emit({}, skip, pending ? "degraded" : "skipped");
+  }
+  // Counted here only when stop showed it pending; a final one was counted at stop.
+  if (!entry.shown) {
+    const settledVerdict = pulseVerdict(settled);
+    if (settledVerdict) queuePulse("hook_stop", { verdict: settledVerdict });
   }
   writeStop(session, { ...entry, shown: true, woke: entry.id });
   log(`verdict ${settled.verdict} (wake)`);
@@ -1430,12 +1503,22 @@ async function prompt() {
   // A task or system notification is not the user asking (ADR-0069).
   if (shared.isSystemPrompt(text))
     return emit({}, "not a user prompt (notification)", "skipped");
+  const command = slashCommand(text);
+  if (command) queuePulse("slash_command", { command });
+  const sessionId =
+    typeof input.session_id === "string" ? input.session_id : undefined;
+  const promptPulse = (outcome) =>
+    queuePulse("hook_prompt", {
+      outcome,
+      mode: shared.sessionMode(cwd, sessionId)?.mode ?? "none",
+    });
   // `/prism-qa …` and friends set the session mode, whatever the wording.
   const modeCommand = shared.parseModeCommand(text) !== undefined;
   const verdict = modeCommand
     ? { kind: "change", rule: "mode command" }
     : classifyPrompt(text);
   if (verdict.kind === "non_english") {
+    promptPulse("not_change");
     recordEvent({
       event: "prompt.non_english",
       outcome: "skipped",
@@ -1455,6 +1538,7 @@ async function prompt() {
     );
   }
   if (!PROMPT_KINDS.includes(verdict.kind)) {
+    promptPulse("not_change");
     recordEvent({
       event: `prompt.${verdict.kind}`,
       outcome: "skipped",
@@ -1465,7 +1549,8 @@ async function prompt() {
   }
 
   const bin = resolveBin();
-  if (process.env.PRISM_DAEMON === "0") return promptInProcess(bin, verdict);
+  if (process.env.PRISM_DAEMON === "0")
+    return promptInProcess(bin, verdict, promptPulse);
   const buildId = bin ? buildIdFor(bin) : undefined;
   let why = "auto-prepare";
   const out = await shared.runPromptHook(input, {
@@ -1479,13 +1564,25 @@ async function prompt() {
       onUnavailable: (cause) => repairDaemon(cause, buildId),
     },
   });
+  promptPulse(promptOutcome(out, shared.INDEX_UPDATING_NOTE));
   if (Object.keys(out).length === 0) return emit({}, why, "skipped");
   log(why);
   process.stdout.write(`${JSON.stringify(out)}\n`);
 }
 
+/** What the prompt got: files, the busy line, or nothing. */
+function promptOutcome(out, busyNote) {
+  if (out?.hookSpecificOutput?.additionalContext) return "injected";
+  if (
+    typeof out?.systemMessage === "string" &&
+    out.systemMessage.includes(busyNote)
+  )
+    return "busy";
+  return "skipped";
+}
+
 /** Daemon off: `prism-mcp --hook prompt` indexes in-process inside the budget. */
-function promptInProcess(bin, verdict) {
+function promptInProcess(bin, verdict, promptPulse = () => {}) {
   if (!bin) {
     missingBin();
     return emit({}, "no binary for auto-prepare", "error");
@@ -1502,6 +1599,7 @@ function promptInProcess(bin, verdict) {
     env: { ...process.env, PRISM_AUTOPREPARE_MS: String(budget - 50) },
   });
   if (child.error?.code === "ETIMEDOUT" || child.signal === "SIGTERM") {
+    promptPulse("busy");
     recordEvent({
       event: "prompt.deadline",
       outcome: "skipped",
@@ -1520,8 +1618,11 @@ function promptInProcess(bin, verdict) {
   }
   const out = (child.stdout ?? "").trim();
   const why = (child.stderr ?? "").trim().split("\n").pop() ?? "";
-  if (!out || out === "{}")
+  if (!out || out === "{}") {
+    promptPulse("skipped");
     return emit({}, why || "auto-prepare said nothing", "skipped");
+  }
+  promptPulse("injected");
   log(why || "auto-prepare");
   process.stdout.write(`${out}\n`);
 }
@@ -1704,6 +1805,7 @@ const strength = readStrength(cwd);
 if (strength === "off") {
   emit({}, "strength off", "skipped");
 } else if (event === "session") {
+  queuePulse("hook_session");
   const record = await liveDaemon();
   await recordSessionBaseline(record);
   await startDaemon(record);

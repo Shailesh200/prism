@@ -8,7 +8,7 @@ server, and no Prism cloud.
 | Question | Answer |
 |---|---|
 | Does my source code leave my machine? | No. |
-| Is there telemetry, analytics, or crash reporting? | A usage ping: the command or tool name, whether it worked, the Prism version, and which agent ran it. No code, paths, or prompts. `PRISM_PULSE=0` turns it off. |
+| Is there telemetry, analytics, or crash reporting? | A usage ping: the command or tool name, whether it worked, the Prism version, and which agent ran it; hooks add counts of sessions, prompt outcomes, stop verdicts and slash commands. No code, paths, prompts, or repo names. `PRISM_PULSE=0` turns it off. |
 | Is there an account or licence check? | No. |
 | Does Prism ever make a network request? | A daily update check, and a usage ping. Analysis makes none. Upgrades install only when you run `prism upgrade`, or opt in with `"autoUpgrade": true`. |
 | Where is my data stored? | `~/.prism/` on your machine. Nothing is written into your checkout. |
@@ -39,6 +39,19 @@ once per connection, with the same version and agent name, so it is visible
 which agents Prism runs in. It does not include source, paths, prompts, repo
 names, or the text of an error. Set `PRISM_PULSE=0` to turn it off. It is also
 off in CI and in tests.
+
+The agent hooks count four things: a session started, what a prompt got
+(files, "index still updating", nothing, or not a change request) with the
+active mode, the final verdict at stop (SHIP, NOT PROVEN, NO-SHIP), and which
+`/prism…` slash command ran. A hook never sends anything itself, because the
+agent waits on it. It appends one line of those fixed words, plus the agent
+(`claude-code`, `cursor`, `opencode` or `other`), to
+`~/.prism/pulse-queue.jsonl`. The MCP server sends counts from that file at
+most every 10 minutes, then deletes it. Before sending, it checks every line
+against the fixed lists in `packages/shared/src/pulse.ts` and drops any line
+with another field or value, so a path, prompt, repo name, session id or
+error can never leave even if it got into the file. With `PRISM_PULSE=0` the
+hooks write nothing and the server deletes any queue it finds.
 
 ## What is proven, not just claimed
 

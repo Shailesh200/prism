@@ -11,6 +11,7 @@
 import { McpServer } from "@modelcontextprotocol/sdk/server/mcp.js";
 import { PRISM_CORE_VERSION } from "@repo-prism/core";
 import { pulseClient, reportUsage } from "@repo-prism/shared/pulse";
+import { forwardHookUsage, HOOK_FORWARD_EVERY_MS } from "./pulse-forward.js";
 import { StdioServerTransport } from "@modelcontextprotocol/sdk/server/stdio.js";
 import {
   ErrorCode,
@@ -159,6 +160,11 @@ export function createPrismMcpServer(
       },
       options.env ?? process.env,
     );
+    // Hook usage the hooks queued (they cannot send without slowing prompts).
+    const forward = () =>
+      forwardHookUsage(PRISM_CORE_VERSION, options.env ?? process.env);
+    forward();
+    setInterval(forward, HOOK_FORWARD_EVERY_MS).unref();
   };
 
   // A folder opened (or changed) after startup re-resolves without a restart.

@@ -1,6 +1,6 @@
 {
   "name": "@repo-prism/core",
-  "version": "2.1.0",
+  "version": "2.1.1",
   "private": true,
   "type": "module",
   "description": "Public Core SDK fa\u00e7ade \u2014 only supported integration surface",

@@ -11,6 +11,10 @@ a supported configuration.
 
 ## Unreleased
 
+## 2.1.1 — Usage counts from the hooks
+
+- The agent hooks now count sessions, what each prompt got (files, "index still updating", nothing), the final stop verdict and which `/prism…` slash command ran. Hooks only append fixed words to `~/.prism/pulse-queue.jsonl`; the MCP server checks every line against a fixed list and sends counts at most every 10 minutes. No code, paths, prompts, repo names or session ids. `PRISM_PULSE=0` turns it off and the queue is deleted.
+
 ## 2.1.0 — Modes, review that follows your repo, a shareable setup, 16 agents
 
 - **Modes.** `/prism-dev` writes code, `/prism-qa` writes and runs tests, `/prism-architect` plans. The mode stays for the session; Prism only suggests a switch.

@@ -6063,6 +6063,7 @@ async function runPromptHook(input, options) {
 export {
   updatingNoteDue,
   unavailableCause,
+  sessionMode,
   sessionLens,
   runPromptHook,
   rememberShown,

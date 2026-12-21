@@ -52,7 +52,11 @@ import {
 } from "./session-store.js";
 
 // The plugin hook asks these before it classifies (it runs this bundle).
-export { isSystemPrompt, parseModeCommand } from "./session-file.js";
+export {
+  isSystemPrompt,
+  parseModeCommand,
+  sessionMode,
+} from "./session-file.js";
 
 export type PromptContextRequest = {
   readonly prompt: string;

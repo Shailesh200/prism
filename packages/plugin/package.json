@@ -1,6 +1,6 @@
 {
   "name": "@repo-prism/plugin",
-  "version": "2.1.0",
+  "version": "2.1.1",
   "private": true,
   "type": "module",
   "description": "Prism plugin pack — skills and commands that compose Prism intelligence with the connectors your editor already has",

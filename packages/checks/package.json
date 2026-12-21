@@ -1,6 +1,6 @@
 {
   "name": "@repo-prism/checks",
-  "version": "2.1.0",
+  "version": "2.1.1",
   "private": true,
   "type": "module",
   "description": "Prism checks — detect and run a repository's own typecheck, lint, and scoped tests",

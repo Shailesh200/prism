@@ -1460,3 +1460,71 @@ describe("session hook upgrades an old Prism hook config (round 4)", () => {
     expect(readFileSync(path, "utf8")).toBe(before);
   });
 });
+
+describe("hook usage queue for Pulse (2.1.1)", () => {
+  const queueOf = (home: string) => join(home, "pulse-queue.jsonl");
+
+  it("queues a session as fixed words only", async () => {
+    const { home, cwd } = layout({});
+    await runAsync(
+      "session",
+      home,
+      { cwd, session_id: "s1" },
+      {
+        PRISM_PULSE: "1",
+        CLAUDE_PROJECT_DIR: cwd,
+        PRISM_DAEMON: "0",
+      },
+    );
+    const lines = readFileSync(queueOf(home), "utf8").trim().split("\n");
+    expect(lines.map((line) => JSON.parse(line))).toContainEqual({
+      name: "hook_session",
+      client: "claude-code",
+    });
+  });
+
+  it("queues a slash command by name only, never the prompt text", async () => {
+    const { home, cwd } = layout({});
+    await runAsync(
+      "prompt",
+      home,
+      {
+        cwd,
+        session_id: "s2",
+        prompt: "/prism-review check bob@acme.com in /Users/me/acme-payments",
+      },
+      { PRISM_PULSE: "1", CLAUDE_PROJECT_DIR: cwd, PRISM_DAEMON: "0" },
+    );
+    const text = readFileSync(queueOf(home), "utf8");
+    expect(text).not.toMatch(/bob|acme|Users|s2|check/);
+    expect(
+      text
+        .trim()
+        .split("\n")
+        .map((line) => JSON.parse(line)),
+    ).toContainEqual({
+      name: "slash_command",
+      client: "claude-code",
+      command: "prism-review",
+    });
+    for (const line of text.trim().split("\n"))
+      expect(Object.keys(JSON.parse(line)).sort()).toEqual(
+        expect.arrayContaining(["client", "name"]),
+      );
+  });
+
+  it("queues nothing with the ping off", async () => {
+    const { home, cwd } = layout({});
+    await runAsync(
+      "session",
+      home,
+      { cwd, session_id: "s3" },
+      {
+        PRISM_PULSE: "0",
+        CLAUDE_PROJECT_DIR: cwd,
+        PRISM_DAEMON: "0",
+      },
+    );
+    expect(existsSync(queueOf(home))).toBe(false);
+  });
+});

@@ -43,7 +43,7 @@
     },
     "packages/analyzer": {
       "name": "@repo-prism/analyzer",
-      "version": "2.1.0",
+      "version": "2.1.1",
       "dependencies": {
         "@repo-prism/shared": "workspace:*",
         "oxc-parser": "^0.140.0",
@@ -52,14 +52,14 @@
     },
     "packages/checks": {
       "name": "@repo-prism/checks",
-      "version": "2.1.0",
+      "version": "2.1.1",
       "dependencies": {
         "zod": "^3.25.0",
       },
     },
     "packages/cli": {
       "name": "@repo-prism/cli",
-      "version": "2.1.0",
+      "version": "2.1.1",
       "bin": {
         "prism": "./dist/cli.js",
       },
@@ -80,7 +80,7 @@
     },
     "packages/core": {
       "name": "@repo-prism/core",
-      "version": "2.1.0",
+      "version": "2.1.1",
       "dependencies": {
         "@repo-prism/analyzer": "workspace:*",
         "@repo-prism/checks": "workspace:*",
@@ -96,7 +96,7 @@
     },
     "packages/daemon": {
       "name": "@repo-prism/daemon",
-      "version": "2.1.0",
+      "version": "2.1.1",
       "dependencies": {
         "@repo-prism/core": "workspace:*",
         "@repo-prism/shared": "workspace:*",
@@ -104,7 +104,7 @@
     },
     "packages/graph-engine": {
       "name": "@repo-prism/graph-engine",
-      "version": "2.1.0",
+      "version": "2.1.1",
       "dependencies": {
         "@repo-prism/shared": "workspace:*",
         "ngraph.graph": "^20.1.2",
@@ -113,14 +113,14 @@
     },
     "packages/impact": {
       "name": "@repo-prism/impact",
-      "version": "2.1.0",
+      "version": "2.1.1",
       "dependencies": {
         "@repo-prism/shared": "workspace:*",
       },
     },
     "packages/indexer": {
       "name": "@repo-prism/indexer",
-      "version": "2.1.0",
+      "version": "2.1.1",
       "dependencies": {
         "@repo-prism/analyzer": "workspace:*",
         "@repo-prism/shared": "workspace:*",
@@ -133,7 +133,7 @@
     },
     "packages/intelligence": {
       "name": "@repo-prism/intelligence",
-      "version": "2.1.0",
+      "version": "2.1.1",
       "dependencies": {
         "@repo-prism/graph-engine": "workspace:*",
         "@repo-prism/shared": "workspace:*",
@@ -142,7 +142,7 @@
     },
     "packages/mcp-server": {
       "name": "@repo-prism/mcp-server",
-      "version": "2.1.0",
+      "version": "2.1.1",
       "bin": {
         "prism-mcp": "./dist/bin.js",
       },
@@ -160,18 +160,18 @@
     },
     "packages/navigation": {
       "name": "@repo-prism/navigation",
-      "version": "2.1.0",
+      "version": "2.1.1",
       "dependencies": {
         "@repo-prism/shared": "workspace:*",
       },
     },
     "packages/plugin": {
       "name": "@repo-prism/plugin",
-      "version": "2.1.0",
+      "version": "2.1.1",
     },
     "packages/shared": {
       "name": "@repo-prism/shared",
-      "version": "2.1.0",
+      "version": "2.1.1",
       "dependencies": {
         "zod": "^3.25.0",
       },

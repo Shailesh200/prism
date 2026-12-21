@@ -1,8 +1,13 @@
 import { describe, expect, it } from "vitest";
+import { readdirSync } from "node:fs";
 import {
+  checkHookLine,
+  HOOK_PULSE_EVENTS,
+  hookUsagePayloads,
   pulseClient,
   pulseEnabled,
   pulseName,
+  reportHookUsage,
   reportUsage,
   sendLimitMs,
   usagePayload,
@@ -175,5 +180,161 @@ describe("reportUsage", () => {
     );
     await new Promise((resolve) => setTimeout(resolve, 0));
     expect(calls).toBe(0);
+  });
+});
+
+describe("hook usage (forwarded by the MCP server)", () => {
+  const ok = (o: Record<string, unknown>) => JSON.stringify(o);
+
+  it("keeps only known events, agents and values", () => {
+    expect(
+      checkHookLine(
+        ok({ name: "hook_stop", client: "claude-code", verdict: "ship" }),
+      ),
+    ).toEqual({
+      name: "hook_stop",
+      data: { client: "claude-code", verdict: "ship" },
+    });
+    expect(
+      checkHookLine(
+        ok({
+          name: "hook_prompt",
+          client: "cursor",
+          outcome: "busy",
+          mode: "qa",
+        }),
+      ),
+    ).toEqual({
+      name: "hook_prompt",
+      data: { client: "cursor", outcome: "busy", mode: "qa" },
+    });
+    expect(
+      checkHookLine(
+        ok({ name: "slash_command", client: "other", command: "prism-review" }),
+      ),
+    ).toBeDefined();
+  });
+
+  it("drops anything that could carry personal or repo data", () => {
+    const bad = [
+      // a path, a prompt, a repo name, or any extra field
+      {
+        name: "hook_session",
+        client: "claude-code",
+        workspace: "/Users/me/acme",
+      },
+      {
+        name: "hook_prompt",
+        client: "claude-code",
+        outcome: "busy",
+        mode: "qa",
+        prompt: "fix login for bob@acme.com",
+      },
+      {
+        name: "hook_stop",
+        client: "claude-code",
+        verdict: "ship",
+        repo: "acme/payments",
+      },
+      // a value that is not on the list
+      {
+        name: "hook_prompt",
+        client: "claude-code",
+        outcome: "/Users/me",
+        mode: "qa",
+      },
+      {
+        name: "slash_command",
+        client: "claude-code",
+        command: "prism-review my secret",
+      },
+      { name: "hook_stop", client: "my-laptop", verdict: "ship" },
+      // a missing field, an unknown event, not an object
+      { name: "hook_stop", client: "claude-code" },
+      { name: "tool", client: "claude-code" },
+    ];
+    for (const line of bad) expect(checkHookLine(ok(line))).toBeUndefined();
+    expect(checkHookLine("not json")).toBeUndefined();
+    expect(checkHookLine("[1,2]")).toBeUndefined();
+    expect(checkHookLine("null")).toBeUndefined();
+  });
+
+  it("sends one event per combination with a count and the version", () => {
+    const lines = [
+      ok({
+        name: "hook_prompt",
+        client: "claude-code",
+        outcome: "busy",
+        mode: "none",
+      }),
+      ok({
+        name: "hook_prompt",
+        client: "claude-code",
+        outcome: "busy",
+        mode: "none",
+      }),
+      ok({
+        name: "hook_prompt",
+        client: "claude-code",
+        outcome: "injected",
+        mode: "none",
+      }),
+      ok({ name: "hook_session", client: "cursor" }),
+      "garbage",
+    ];
+    expect(hookUsagePayloads(lines, "2.1.1")).toEqual([
+      {
+        name: "hook_prompt",
+        url: "/hook/hook_prompt",
+        data: {
+          client: "claude-code",
+          outcome: "busy",
+          mode: "none",
+          count: 2,
+          version: "2.1.1",
+        },
+      },
+      {
+        name: "hook_prompt",
+        url: "/hook/hook_prompt",
+        data: {
+          client: "claude-code",
+          outcome: "injected",
+          mode: "none",
+          count: 1,
+          version: "2.1.1",
+        },
+      },
+      {
+        name: "hook_session",
+        url: "/hook/hook_session",
+        data: { client: "cursor", count: 1, version: "2.1.1" },
+      },
+    ]);
+  });
+
+  it("sends nothing when the usage ping is off", () => {
+    const sent: string[] = [];
+    const fetchImpl = (async (_url: string, init: RequestInit) => {
+      sent.push(String(init.body));
+      return new Response(null);
+    }) as unknown as typeof fetch;
+    const line = ok({ name: "hook_session", client: "cursor" });
+    expect(
+      reportHookUsage([line], "2.1.1", { PRISM_PULSE: "0" }, fetchImpl),
+    ).toBe(0);
+    expect(sent).toEqual([]);
+  });
+});
+
+describe("slash command list", () => {
+  it("names exactly the plugin's commands, plus /prism", () => {
+    const dir = new URL("../../plugin/commands/", import.meta.url);
+    const shipped = readdirSync(dir)
+      .filter((file) => file.endsWith(".md"))
+      .map((file) => file.slice(0, -3));
+    expect([...HOOK_PULSE_EVENTS.slash_command.command].sort()).toEqual(
+      ["prism", ...shipped].sort(),
+    );
   });
 });
