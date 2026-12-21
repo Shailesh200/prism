@@ -485,7 +485,7 @@ describe("buildChangeReceipt", () => {
 
   it("RE-6: lists an unsupported-language file and says unsupported_language", async () => {
     const fixture = await repo();
-    await fixture.write("scripts/tool.swift", "print(\"hi\")\n");
+    await fixture.write("scripts/tool.swift", 'print("hi")\n');
     const workspace = await open(fixture.root);
     const receipt = await buildChangeReceipt(workspace, { runChecks: false });
     expect(receipt.ok).toBe(true);

@@ -14,7 +14,16 @@ describe("language support (plan §4.6, M-109)", () => {
   });
 
   it("LANG-4 the tree-sitter languages count as parsed source (M-106)", () => {
-    for (const p of ["a.py", "a.go", "A.java", "A.kt", "A.cs", "a.rs", "a.rb", "a.php"])
+    for (const p of [
+      "a.py",
+      "a.go",
+      "A.java",
+      "A.kt",
+      "A.cs",
+      "a.rs",
+      "a.rb",
+      "a.php",
+    ])
       expect(isSupportedSourcePath(p)).toBe(true);
     expect(isSupportedSourcePath("a.swift")).toBe(false);
     expect(sourceLanguageOf("x.rake")).toBe("Ruby");
