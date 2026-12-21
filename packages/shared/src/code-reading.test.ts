@@ -60,3 +60,53 @@ describe("buildCodeReading", () => {
     expect(reading.receipt.why).toContain("not been read");
   });
 });
+
+describe("review method v2 (M-103 C1)", () => {
+  it("carries the load, limit, re-check, shortcut and lean rules", () => {
+    const reading = buildCodeReading({ targets: [] });
+    const text = reading.rules.join("\n");
+    for (const phrase of [
+      "check-then-write race",
+      "Limit probe",
+      "blast_radius",
+      "safe_delete",
+      "`shortcut:`",
+      "reuse (cite the path",
+      "Lean: −N lines possible",
+      'no "consider"',
+    ]) {
+      expect(text).toContain(phrase);
+    }
+    expect(text).not.toContain("fresh subagent");
+  });
+
+  it("adds the independent second pass only when asked", () => {
+    const deep = buildCodeReading({ targets: [], deep: true });
+    expect(deep.rules.join("\n")).toContain("fresh subagent (not a fork");
+    expect(deep.rules.join("\n")).toContain("say so in the Receipt");
+  });
+
+  it("gives every target callees and a data-flow line", () => {
+    const reading = buildCodeReading({
+      targets: [
+        {
+          path: "src/a.ts",
+          risk: 5,
+          callers: ["src/b.ts"],
+          tests: [],
+          callees: ["src/db.ts#save"],
+        },
+        { path: "src/c.ts", risk: 1, callers: [], tests: [] },
+      ],
+      guidelines: ["CONTRIBUTING.md § Tests: every fix has a test"],
+      addons: ["After Prism's pass, run skill `llm-council` on this pack."],
+    });
+    expect(reading.targets[0]?.dataFlow).toBe(
+      "in from src/b.ts → src/a.ts → out to src/db.ts#save",
+    );
+    expect(reading.targets[1]?.callees).toEqual([]);
+    expect(reading.targets[1]?.dataFlow).toContain("no measured caller");
+    expect(reading.guidelines).toHaveLength(1);
+    expect(reading.addons?.[0]).toContain("llm-council");
+  });
+});

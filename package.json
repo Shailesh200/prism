@@ -31,7 +31,7 @@
     "test": "moon run :test",
     "test:integration": "moon run :test-integration",
     "verify": "bun run format:check && bun run build && bun run lint && bun run typecheck && bun run test",
-    "verify:milestone": "bun run verify && bun run scripts/check-test-layers.mjs && bun run test:integration && bun run docs:check && bun run docs:build && bun run scripts/check-plan-progress.mjs && bun run scripts/check-publish-exports.mjs && bun run scripts/check-mcp-start.mjs",
+    "verify:milestone": "bun run verify && bun run scripts/check-test-layers.mjs && node scripts/bench/review/review-bench.mjs --selftest && bun run test:integration && bun run docs:check && bun run docs:build && bun run scripts/check-plan-progress.mjs && bun run scripts/check-publish-exports.mjs && bun run scripts/check-mcp-start.mjs",
     "bench": "node scripts/bench/run.mjs",
     "bench:check": "node scripts/bench/check.mjs",
     "bench:orientation": "bun scripts/bench/agent-orientation.ts",
@@ -48,6 +48,7 @@
     "publish:npm": "node scripts/publish-npm.mjs",
     "publish:npm:dry": "node scripts/publish-npm.mjs --dry-run",
     "check:publish-exports": "node scripts/check-publish-exports.mjs",
-    "check:mcp-start": "node scripts/check-mcp-start.mjs"
+    "check:mcp-start": "node scripts/check-mcp-start.mjs",
+    "bench:review": "node scripts/bench/review/review-bench.mjs"
   }
 }

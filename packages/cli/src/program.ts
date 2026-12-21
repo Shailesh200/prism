@@ -10,7 +10,14 @@
  */
 
 import { PRISM_API_LEVEL, PRISM_CORE_VERSION } from "@repo-prism/core";
+import { spawn } from "node:child_process";
 import { reportUsage } from "@repo-prism/shared/pulse";
+import {
+  cachedUpdateNotice,
+  claimAutoUpgrade,
+  isLocalCheckout,
+} from "@repo-prism/shared/update-check";
+import { loadUserConfigSync } from "@repo-prism/shared/user-config";
 import { Command, CommanderError } from "commander";
 import { COMMANDS, COMMANDS_BY_NAME } from "./commands.js";
 import { firstRunCommand } from "./commands/start.js";
@@ -440,13 +447,57 @@ export async function main(
   argv: readonly string[],
   writer: Writer,
 ): Promise<ExitCode> {
-  return run(argv, {
+  const code = await run(argv, {
     cwd: process.cwd(),
     env: process.env,
     writer,
     isTty: process.stdout.isTTY === true,
     ...(process.stdout.columns ? { columns: process.stdout.columns } : {}),
   });
+  afterCommand(argv, writer, process.env, process.argv[1]);
+  return code;
+}
+
+/**
+ * After a command (M-102 §B5): from the update cache only (no network), the
+ * "newer Prism" line at most once a day, and with `"autoUpgrade": true`
+ * (ADR-0073) `prism upgrade` in a detached background process, at most once
+ * a day. Never for `--json`, `upgrade` itself, or a local checkout.
+ */
+export function afterCommand(
+  argv: readonly string[],
+  writer: Writer,
+  env: NodeJS.ProcessEnv,
+  entry: string | undefined,
+  spawnUpgrade: (entry: string) => void = spawnBackgroundUpgrade,
+): void {
+  if (argv.includes("--json") || argv[0] === "upgrade") return;
+  if (!entry || isLocalCheckout(entry)) return;
+  try {
+    const notice = cachedUpdateNotice(PRISM_CORE_VERSION, "day", env);
+    if (notice) writer.err(notice);
+    const config = loadUserConfigSync(env);
+    if (
+      config.ok &&
+      config.value.autoUpgrade === true &&
+      claimAutoUpgrade(PRISM_CORE_VERSION, env)
+    ) {
+      spawnUpgrade(entry);
+      writer.err("Prism: upgrading in the background (autoUpgrade).");
+    }
+  } catch (cause) {
+    // The command already ran; a broken cache must not turn it into a failure.
+    writer.err(
+      `prism: update notice skipped (${cause instanceof Error ? cause.message : String(cause)})`,
+    );
+  }
+}
+
+function spawnBackgroundUpgrade(entry: string): void {
+  spawn(process.execPath, [entry, "upgrade"], {
+    detached: true,
+    stdio: "ignore",
+  }).unref();
 }
 
 /** Commander parser for a repeatable option. */

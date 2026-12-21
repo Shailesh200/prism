@@ -198,6 +198,12 @@ export const reviewInput = {
     .describe(
       "Lens whose data-backed checks to run (architect, dev, qa, or a custom lens id). Omit to run every enabled lens.",
     ),
+  deep: z
+    .boolean()
+    .optional()
+    .describe(
+      "Add the independent second pass to the review brief (always on for a high-risk change).",
+    ),
   format: z
     .enum(["json", "prDescription"])
     .optional()
@@ -210,11 +216,12 @@ type ReviewArgs = {
   readonly paths?: readonly string[];
   readonly base?: string;
   readonly lens?: string;
+  readonly deep?: boolean;
   readonly format?: "json" | "prDescription";
 };
 
 export async function runReview(
-  { workspace, workspaceRoot }: ToolContext,
+  { workspace, workspaceRoot, env }: ToolContext,
   args: ReviewArgs,
 ) {
   let paths: readonly string[];
@@ -236,6 +243,9 @@ export async function runReview(
   const report = await workspace.reviewChanges({
     paths,
     ...(base ? { base } : {}),
+    ...(args.lens ? { lens: args.lens } : {}),
+    ...(args.deep ? { deep: true } : {}),
+    ...(env ? { env } : {}),
   });
   if (!report.ok) return report;
   if (paths.length === 0) {

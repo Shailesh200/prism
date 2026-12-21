@@ -72,6 +72,18 @@
     "./feedback-store": {
       "types": "./dist/feedback-store.d.ts",
       "import": "./dist/feedback-store.js"
+    },
+    "./update-check": {
+      "types": "./dist/update-check.d.ts",
+      "import": "./dist/update-check.js"
+    },
+    "./session-file": {
+      "types": "./dist/session-file.d.ts",
+      "import": "./dist/session-file.js"
+    },
+    "./tips": {
+      "types": "./dist/tips.d.ts",
+      "import": "./dist/tips.js"
     }
   },
   "files": [

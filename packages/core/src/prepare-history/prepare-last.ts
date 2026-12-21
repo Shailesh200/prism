@@ -1,9 +1,11 @@
 import { mkdir, readFile, writeFile } from "node:fs/promises";
 import { dirname, join } from "node:path";
-import type {
-  PrepareChange,
-  SignalProvenance,
-  WorkOrder,
+import {
+  isTestPath,
+  type PlanCheck,
+  type PrepareChange,
+  type SignalProvenance,
+  type WorkOrder,
 } from "@repo-prism/shared";
 import { prismHomeDir as prismHome } from "@repo-prism/shared/prism-home";
 
@@ -44,6 +46,8 @@ export type LastPrepareSummary = {
   readonly truncated: boolean;
   readonly totalCount: number;
   readonly order?: WorkOrder | null;
+  /** Acceptance points the agent gave `prepare_change` (M-108 C4). */
+  readonly done?: readonly string[];
 };
 
 function prepareHistoryPath(env: NodeJS.ProcessEnv = process.env): string {
@@ -58,8 +62,10 @@ function skipPersist(env: NodeJS.ProcessEnv): boolean {
 export function summarizePrepareChange(
   workspace: string,
   prep: PrepareChange,
+  done?: readonly string[],
 ): LastPrepareSummary {
   return {
+    ...(done && done.length > 0 ? { done } : {}),
     workspace,
     task: prep.pack.task,
     generatedAt: prep.generatedAt,
@@ -120,6 +126,7 @@ export async function writeLastPrepareChange(
   workspaceRoot: string,
   prep: PrepareChange,
   env: NodeJS.ProcessEnv = process.env,
+  done?: readonly string[],
 ): Promise<void> {
   if (skipPersist(env)) return;
   const path = prepareHistoryPath(env);
@@ -127,7 +134,7 @@ export async function writeLastPrepareChange(
   const all = await readHistoryFile(env);
   const existing = all[workspaceRoot] ?? [];
   all[workspaceRoot] = [
-    summarizePrepareChange(workspaceRoot, prep),
+    summarizePrepareChange(workspaceRoot, prep, done),
     ...existing,
   ].slice(0, PREPARE_HISTORY_LIMIT);
   await writeFile(path, `${JSON.stringify(all)}\n`, "utf8");
@@ -149,4 +156,57 @@ export async function readLastPrepareChange(
 ): Promise<LastPrepareSummary | undefined> {
   const history = await readPrepareHistory(workspaceRoot, env);
   return history[0];
+}
+
+/**
+ * The prepare this session's finish is measured against: the newest run that
+ * carries acceptance points, else the newest run; runs from before `since`
+ * (the session start) belong to another session and are ignored.
+ */
+export function planForSession(
+  history: readonly LastPrepareSummary[],
+  since?: string,
+): LastPrepareSummary | undefined {
+  const own = since
+    ? history.filter((run) => run.generatedAt >= since)
+    : history;
+  return own.find((run) => (run.done?.length ?? 0) > 0) ?? own[0];
+}
+
+/**
+ * Plan vs finish (M-108 C4). `evidence[i]` answers `done[i]`; a blank or
+ * missing answer leaves that point unproven. Test files are never "outside
+ * the pack": writing the test is part of the change.
+ */
+export function checkPlan(
+  run: LastPrepareSummary,
+  sessionPaths: readonly string[],
+  evidence: readonly string[] = [],
+): PlanCheck {
+  const acceptance = (run.done ?? []).map((point, i) => {
+    const said = evidence[i]?.trim();
+    return said
+      ? { point, status: "evidenced" as const, evidence: said }
+      : { point, status: "missing" as const };
+  });
+  const packed = new Set(run.packFiles.map((f) => f.path));
+  const outsidePack = sessionPaths.filter(
+    (p) => !packed.has(p) && !isTestPath(p),
+  );
+  const missing = acceptance
+    .map((item, i) => ({ ...item, n: i + 1 }))
+    .filter((item) => item.status === "missing");
+  const first = missing[0];
+  return {
+    task: run.task,
+    preparedAt: run.generatedAt,
+    acceptance,
+    outsidePack,
+    verdict: missing.length > 0 ? "not_proven" : "met",
+    ...(first
+      ? {
+          proof: `Give evidence for acceptance point ${first.n} ("${first.point}"): the test that covers it, or the command and its output${missing.length > 1 ? `; ${missing.length - 1} more point${missing.length > 2 ? "s" : ""} also missing` : ""}.`,
+        }
+      : {}),
+  };
 }
