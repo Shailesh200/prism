@@ -28,6 +28,7 @@ import {
 } from "@repo-prism/shared";
 import { workspacePrismDir } from "@repo-prism/shared/prism-home";
 import type { CommandHandler } from "../runtime.js";
+import { wrap } from "../table.js";
 
 /** Per-session estimate: Claude Code medians in docs/benchmarks/2.x.md. */
 export const SESSION_TOKENS_ESTIMATE = 230_000;
@@ -253,24 +254,37 @@ export function renderBenchTable(sessions: readonly BenchSession[]): string {
 }
 
 function renderPlan(plan: BenchPlan): string {
+  const width = 80;
+  const command = (arm: (typeof plan.arms)[number], prompt: string): string => {
+    const { env, argv } = benchCommand(arm, prompt);
+    const vars = Object.entries(env).map(([k, v]) => `${k}=${v}`);
+    return [...vars, "claude", ...argv.slice(0, -1), '"<question>"'].join(" ");
+  };
   return [
-    `Plan: ${plan.tasks.length} tasks × ${plan.arms.length} arms (${plan.arms.join(", ")}) = ${plan.sessions} claude -p sessions`,
-    `Estimate: about ${plan.estimate.tokens.toLocaleString("en-US")} tokens, about $${plan.estimate.usd.toFixed(2)} (2.x benchmark medians)`,
-    `Copy: git clone of ${plan.root} into ${plan.copyDir}`,
+    ...wrap(
+      `Plan: ${plan.tasks.length} tasks × ${plan.arms.length} arms (${plan.arms.join(", ")}) = ${plan.sessions} claude -p sessions`,
+      width,
+    ),
+    ...wrap(
+      `Estimate: about ${plan.estimate.tokens.toLocaleString("en-US")} tokens, about $${plan.estimate.usd.toFixed(2)} (2.x benchmark medians)`,
+      width,
+    ),
+    "Copy: git clone of",
+    `  ${plan.root}`,
+    "into",
+    `  ${plan.copyDir}`,
     `Results: ${plan.out}`,
     "",
+    "Questions:",
     ...plan.tasks.flatMap((task) =>
-      plan.arms.map(
-        (arm) =>
-          `  ${task.id.padEnd(7)} ${arm.padEnd(9)} ${Object.entries(
-            benchCommand(arm, task.prompt).env,
-          )
-            .map(([k, v]) => `${k}=${v} `)
-            .join("")}claude ${benchCommand(arm, task.prompt)
-            .argv.slice(0, -1)
-            .join(" ")} "${task.prompt}"`,
-      ),
+      wrap(`${task.id}: ${task.prompt}`, width, "  "),
     ),
+    "",
+    "Each question runs once per arm:",
+    ...plan.arms.flatMap((arm) => [
+      `  ${arm}:`,
+      ...wrap(command(arm, plan.tasks[0]?.prompt ?? ""), width, "    "),
+    ]),
   ].join("\n");
 }
 

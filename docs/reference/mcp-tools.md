@@ -56,7 +56,7 @@ Arguments: `kind`, `id`, `path`, `intent`, `limit`.
 
 ## `capabilities`
 
-List every Core analysis capability with availability and a reason when unavailable. Use this to tell 'not supported by this build' apart from a real failure.
+List every Core analysis capability with availability and a reason when unavailable. Use this to tell 'not supported by this build' apart from a real failure. `suggestions`: up to three Prism features this user has not used yet (from the local event log).
 
 Takes no arguments.
 
@@ -146,9 +146,9 @@ Arguments: `packageId`, `limit`.
 
 ## `review_with`
 
-Review a task or the current change through a lens. Architect, QA, and Dev are the defaults; the owner can add their own. Omit lenses and Prism picks one from the task: a plan, a new feature, or a pull request uses Architect; finding bugs uses QA; a daily fix uses Dev. Naming a lens uses that one, including a custom lens. action=brief returns that lens's procedure, checklist, memory, and evidence for you to follow. action=record stores the verdict. Prism does not call a model.
+Review a task or the current change through a lens. Architect, QA, and Dev are the defaults; the owner can add their own. Omit lenses and Prism picks one from the task: a plan, a new feature, or a pull request uses Architect; finding bugs uses QA; a daily fix uses Dev. Naming a lens uses that one, including a custom lens. action=brief returns that lens's procedure, checklist, memory, and evidence for you to follow. action=record stores the verdict. action=mode sets the session's sticky mode (dev, qa, architect, or off; `/prism-dev` and friends), with `guideline` as a one-off rule for the session; no mode shows the current one. action=guideline saves `guideline` (text or a repo path) as a repo guideline (`/prism-guideline`). Prism does not call a model.
 
-Arguments: `action`, `lenses`, `task`, `verdicts`.
+Arguments: `action`, `mode`, `guideline`, `sessionId`, `lenses`, `task`, `verdicts`.
 
 ## `safe_delete`
 

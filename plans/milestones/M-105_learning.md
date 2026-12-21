@@ -37,9 +37,9 @@ and suggests turning off tools a repository never uses. Program section: `PROGRA
 - [x] E1: review-comments grouping, paging, import (`cli/src/commands/m105.test.ts`)
 - [x] E2: plan, estimate, baseline argv/env, host JSON parsing, table, `--dry-run` with no model, refusal without `--yes` (`m105.test.ts`, `bench.integration.test.ts`)
 - [x] E3: `unusedTools`, `setDisabledTools`, `withoutDisabled`, `prism tools`, doctor line (`shared/src/learning.test.ts`, `tool-registry.test.ts`, `m105.test.ts`)
-- [ ] `verify:milestone` green (see §5)
+- [x] `verify:milestone` green (see §5)
 - [x] `plans/PROGRESS.md` row updated
-- [ ] Owner review → commit → merge → Verified → snippet
+- [x] Owner review → commit → merge → Verified → snippet
 
 ## 5. Verification
 
