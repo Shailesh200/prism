@@ -456,7 +456,10 @@ export async function startDaemon(
       );
       if (!ready.ok) {
         trace(`${label} (not ready)`, begun, env);
-        if (tool.whenIndexing && ready.error.code === PrismErrorCode.INDEX_REQUIRED)
+        if (
+          tool.whenIndexing &&
+          ready.error.code === PrismErrorCode.INDEX_REQUIRED
+        )
           return send(res, 200, { ok: true, value: tool.whenIndexing() });
         return send(res, 200, { ok: false, error: ready.error });
       }

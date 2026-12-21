@@ -99,8 +99,8 @@ describe("habits tool", () => {
       /over 4000/,
     );
     expect(
-      long.ok && (long.value as { steps: { action: string }[] }).steps[0]
-        ?.action,
+      long.ok &&
+        (long.value as { steps: { action: string }[] }).steps[0]?.action,
     ).toHaveLength(4100);
     const short = await habits.call(context, { name: "short one" });
     expect(short.ok && "warning" in (short.value as object)).toBe(false);
