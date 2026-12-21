@@ -15,7 +15,7 @@ import {
   rmSync,
 } from "node:fs";
 import { homedir } from "node:os";
-import { dirname, join } from "node:path";
+import { dirname, join, resolve } from "node:path";
 import {
   CLAUDE_HOOK_PLAN,
   claudeHookEntries,
@@ -582,14 +582,18 @@ function ruleFile(path: string, frontmatter = ""): InstallFile {
   return { kind: "file", path };
 }
 
-/** `%APPDATA%\<windows>` on Windows, else `~/.config/<unix>`. */
+/**
+ * `%APPDATA%\<windows>` on Windows, else `~/.config/<unix>`. %APPDATA% (which
+ * may be redirected) belongs to the signed-in user only; any other target home
+ * keeps its writes inside that home.
+ */
 function appConfigDir(target: InstallTarget, unix: string, windows: string) {
-  return process.platform === "win32"
-    ? join(
-        process.env.APPDATA ?? join(target.home, "AppData", "Roaming"),
-        windows,
-      )
-    : join(target.home, ".config", unix);
+  if (process.platform !== "win32") return join(target.home, ".config", unix);
+  const appData =
+    process.env.APPDATA && resolve(target.home) === resolve(homedir())
+      ? process.env.APPDATA
+      : join(target.home, "AppData", "Roaming");
+  return join(appData, windows);
 }
 
 /** The usual stdio entry plus a host's extra fields (`type`, `tools`). */

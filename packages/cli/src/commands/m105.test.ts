@@ -159,8 +159,9 @@ describe("prism bench setup, non-model parts (M-105)", () => {
     expect(plan.sessions).toBe(6);
     expect(plan.estimate.tokens).toBe(6 * SESSION_TOKENS_ESTIMATE);
     expect(plan.tasks.some((t) => t.prompt.includes("src/core.ts"))).toBe(true);
+    // Either separator: the path is built with node:path (backslashes on Windows).
     expect(plan.out).toMatch(
-      /^\/h\/workspaces\/.+\/bench\/2026-12-20T10-00-00-000Z\.json$/,
+      /^[\\/]h[\\/]workspaces[\\/].+[\\/]bench[\\/]2026-12-20T10-00-00-000Z\.json$/,
     );
   });
 
