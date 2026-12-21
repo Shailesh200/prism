@@ -25,6 +25,7 @@ use this page when you need the exhaustive index.
 | `prism findings` | findings |
 | `prism forget` | forget |
 | `prism graph` | graph |
+| `prism guideline` | guideline |
 | `prism habit` | habit |
 | `prism index` | index |
 | `prism install` | install |

@@ -110,6 +110,7 @@
 | M-098 [Proof with Claude Code](./milestones/M-098_real-agent-proof.md) | `milestone/M-098-real-agent-proof` | Open (round 4) | ☐ | ☐ | A/B harness, B6 rounds 1–3, `docs/benchmarks/2.x.md`, release gate. Gate fails 1 (Claude small-task cost). Round 4: Sonnet 5.5 complex / Opus small re-tests, follow-up quality, full gate. Envelope calibration dropped |
 | M-099 [Delete Dispatch + dead UI](./milestones/M-099_delete-dispatch.md) | `milestone/M-099-delete-dispatch` | Done | ☐ | ☐ | `f45ccb7`: 901 files, ~203k lines deleted (Dispatch, hub, app-shell, playground, host-session, repository-map, IDE extensions, health/report tools) |
 | M-100 [Relaunch](./milestones/M-100_relaunch.md) | `milestone/M-100-relaunch` | Built, not deployed | ☐ | ☐ | Website rebuilt (v6, prismhq.in, SEO, `/benchmarks`, paginated `/changelog`), docs for 2.0. Marketplace listing and `/demo` dropped. README updated 17 Oct. Deploy after owner review 18 Oct |
+| M-103 [Review that matches the repo](./milestones/M-103_review.md) | `milestone/M-103-review` | In Review | ☐ | ☐ | C1 review method v2 (load, limit probe, callees + data flow, re-check, shortcuts, lean split, `--deep` second pass; skill generated from `code-reading.ts`), C2 guidelines (`packages/intelligence/src/guidelines/`, `prism guideline`), C3 review add-ons (ADR-0071), C7 review benchmark self-test (12 cases). C4–C6 are M-108 |
 
 ## Legend
 

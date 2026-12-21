@@ -1,3 +1,4 @@
+import { ReviewAddonSchema } from "./repo-guidance.js";
 import { z } from "zod";
 
 /**
@@ -121,6 +122,8 @@ export const LensDefinitionSchema = z.object({
     .default([]),
   /** Last edit, for breaking a trigger tie (CL-10). */
   updatedAt: z.string().datetime().optional(),
+  /** Review add-ons run after Prism's pass when this lens reviews (ADR-0071). */
+  addons: z.array(ReviewAddonSchema).optional(),
 });
 export type LensDefinition = z.infer<typeof LensDefinitionSchema>;
 

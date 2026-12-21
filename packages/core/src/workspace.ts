@@ -23,7 +23,16 @@ import {
   isOrphanEligibleSource,
   packageRootOf,
   type EntryPoints,
+  detectGuidelineHost,
+  guidelineEntries,
+  guidelinesForMode,
+  readSetupGuidance,
+  skillInstalled,
+  type GuidelineDigest,
+  type GuidelineHost,
 } from "@repo-prism/intelligence";
+import { DEFAULT_LENSES, readLensStore } from "@repo-prism/shared/lens-store";
+import { repoGuidelines, type GuidelinesInput } from "./guidelines.js";
 import { DEFAULT_MAX_FILE_BYTES } from "@repo-prism/indexer";
 import {
   computeBlastRadius,
@@ -60,6 +69,9 @@ import {
   type BlastRadiusReport,
   type ChangeReviewItem,
   type ChangeReviewReport,
+  type RiskBand,
+  reviewAddonLines,
+  selectReviewAddons,
   type CodeExplorerReport,
   type CodeExplorerTarget,
   type DnaReport,
@@ -225,7 +237,16 @@ export type ReviewChangesInput = {
   readonly paths: readonly string[];
   /** Diff base label to stamp on the report (display only). */
   readonly base?: string;
+  /** Lens the review runs with; picks `lens:<id>` add-ons (ADR-0071). */
+  readonly lens?: string;
+  /** Ask for the independent second pass even below high risk. */
+  readonly deep?: boolean;
+  /** Host for the no-double-load rule; read from `env` when omitted. */
+  readonly host?: GuidelineHost;
+  readonly env?: NodeJS.ProcessEnv;
 };
+
+export type { GuidelinesInput } from "./guidelines.js";
 
 export type PrismWorkspace = {
   readonly rootPath: string;
@@ -431,6 +452,12 @@ export type PrismWorkspace = {
   reviewChanges(
     input: ReviewChangesInput,
   ): Promise<Result<ChangeReviewReport, PrismError>>;
+  /**
+   * The repo's guidelines for one mode (M-103): CONTRIBUTING, ADRs, agent
+   * rule files, lint configs, and the owner's saved ones, most specific
+   * first, within a token budget. Needs no index.
+   */
+  guidelines(input?: GuidelinesInput): Result<GuidelineDigest, PrismError>;
   /**
    * Deterministic module/folder summary (M-048 Phase 5): domain overlap from
    * DNA signals, dependency in/out degree, and local git ownership. Requires
@@ -1790,6 +1817,7 @@ export function createWorkspace(options: {
       const items: ChangeReviewItem[] = [];
       const callersOf = new Map<string, string[]>();
       const testsOf = new Map<string, string[]>();
+      const calleesOf = calleesByFile(buildDependencyGraph(gate.value).graph);
       for (const path of analysed) {
         // A deleted or unindexed file must not abort the review. The code
         // reading and the reach report still run for the files that resolve.
@@ -1857,7 +1885,10 @@ export function createWorkspace(options: {
             callers: callersOf.get(item.path) ?? [],
             tests:
               testsOf.get(item.path) ?? item.testsLikelyAffected.slice(0, 5),
+            callees: calleesOf(item.path),
           })),
+          deep: input.deep === true || riskToBand(overallRisk) === "high",
+          ...(await reviewGuidance(rootPath, input, riskToBand(overallRisk))),
           proven: judgments
             .filter((item) => item.riskIfSkipped === "high")
             .map((item) => ({
@@ -1869,6 +1900,9 @@ export function createWorkspace(options: {
         }),
         ...(input.paths.length === 0 ? { message: "nothing changed" } : {}),
       } satisfies ChangeReviewReport);
+    },
+    guidelines(input = {}) {
+      return ok(repoGuidelines(rootPath, input));
     },
     repoMap(opts = {}) {
       const gate = ensureOpen();
@@ -2229,4 +2263,73 @@ function readHeadFile(rootPath: string, path: string): string | null {
   } catch {
     return null;
   }
+}
+
+const CALLEES_PER_FILE = 8;
+
+/**
+ * What each file calls in other files, read from the import graph:
+ * `path#name` for each value it imports (type-only imports are left out).
+ */
+function calleesByFile(graph: {
+  readonly edges: readonly {
+    readonly from: string;
+    readonly to: string;
+    readonly attrs?: Record<string, unknown> | undefined;
+  }[];
+}): (path: string) => string[] {
+  const byFile = new Map<string, string[]>();
+  for (const edge of graph.edges) {
+    if (!edge.from.startsWith("file:") || !edge.to.startsWith("file:"))
+      continue;
+    if (edge.attrs?.typeOnly === true) continue;
+    const from = edge.from.slice("file:".length);
+    const to = edge.to.slice("file:".length);
+    const names = (
+      (edge.attrs?.imported ?? edge.attrs?.specifiers ?? []) as unknown[]
+    ).filter(
+      (name): name is string => typeof name === "string" && name !== "*",
+    );
+    const list = byFile.get(from) ?? [];
+    list.push(...(names.length > 0 ? names.map((n) => `${to}#${n}`) : [to]));
+    byFile.set(from, list);
+  }
+  return (path) =>
+    [...new Set(byFile.get(path) ?? [])].slice(0, CALLEES_PER_FILE);
+}
+
+/**
+ * The review's guidelines and add-ons (M-103 C2/C3). Add-ons come from
+ * `prism.setup.json` and from the lenses this review runs with; they end the
+ * brief and never replace Prism's own pass (ADR-0071).
+ */
+async function reviewGuidance(
+  rootPath: string,
+  input: ReviewChangesInput,
+  band: RiskBand,
+): Promise<{ guidelines: string[]; addons: string[] }> {
+  const env = input.env ?? process.env;
+  const host = input.host ?? detectGuidelineHost(env);
+  const guidelines = guidelinesForMode(
+    guidelineEntries(rootPath, { host, env }),
+    "review",
+  ).lines;
+  const store = await readLensStore(rootPath, env);
+  const enabled = (
+    store.lenses.length > 0 ? store.lenses : DEFAULT_LENSES
+  ).filter((lens) => lens.enabled);
+  const active = input.lens
+    ? enabled.filter((lens) => lens.id === input.lens)
+    : enabled;
+  const lenses = active.map((lens) => lens.id);
+  const picked = [
+    ...selectReviewAddons(readSetupGuidance(rootPath).addons, { lenses, band }),
+    ...active.flatMap((lens) =>
+      selectReviewAddons(lens.addons ?? [], { lenses, band }),
+    ),
+  ];
+  const addons = reviewAddonLines(picked, (skill) =>
+    skillInstalled(rootPath, skill, { host, env }),
+  );
+  return { guidelines, addons };
 }

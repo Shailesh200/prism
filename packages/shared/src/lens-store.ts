@@ -32,6 +32,7 @@ import {
   type LensView,
 } from "./lenses.js";
 import { invalidTrigger } from "./lens-route.js";
+import { ReviewAddonSchema, type ReviewAddon } from "./repo-guidance.js";
 import { prismHomeDir, workspacePrismDir } from "./prism-home.js";
 import type { Result } from "./result.js";
 import { isFixturePath, isTestPath } from "./test-paths.js";
@@ -380,17 +381,27 @@ export function lensProcedure(
     LensDefinition,
     "role" | "focus" | "tone" | "checklist" | "procedure"
   >,
+  /** Repo guidelines for this mode, already cut to budget (M-103). */
+  guidelines: readonly string[] = [],
 ): string {
-  if (lens.procedure.trim()) return lens.procedure;
+  const base = lens.procedure.trim()
+    ? lens.procedure
+    : [
+        lens.role,
+        lens.focus,
+        lens.tone,
+        ...lens.checklist.map((item) => `- ${item}`),
+      ]
+        .map((line) => line.trim())
+        .filter(Boolean)
+        .join("\n");
+  if (guidelines.length === 0) return base;
   return [
-    lens.role,
-    lens.focus,
-    lens.tone,
-    ...lens.checklist.map((item) => `- ${item}`),
-  ]
-    .map((line) => line.trim())
-    .filter(Boolean)
-    .join("\n");
+    base,
+    "",
+    "Repo guidelines:",
+    ...guidelines.map((line) => `- ${line}`),
+  ].join("\n");
 }
 
 /** What seeding reads. `PrismWorkspace` from Core satisfies this. */
@@ -678,6 +689,8 @@ export type CustomLensDraft = {
   readonly triggers?: readonly string[] | undefined;
   /** Data-backed checks this lens runs (plan §5.3); ids from LENS_CHECK_IDS. */
   readonly checks?: readonly string[] | undefined;
+  /** Review add-ons run after Prism's pass (ADR-0071). */
+  readonly addons?: readonly ReviewAddon[] | undefined;
 };
 
 const CustomLensDraftSchema = z.object({
@@ -689,6 +702,7 @@ const CustomLensDraftSchema = z.object({
   evidence: z.array(z.enum(LENS_EVIDENCE)).min(1),
   triggers: z.array(z.string().trim().min(1)).optional(),
   checks: z.array(z.string().trim().min(1)).optional(),
+  addons: z.array(ReviewAddonSchema).optional(),
 });
 
 /** CL-5: an unknown check id is refused with the list of valid ones. */
@@ -764,6 +778,9 @@ export async function addCustomLens(
     seededDefault: false,
     triggers: input.triggers ?? [],
     checks: input.checks ?? [],
+    ...(input.addons && input.addons.length > 0
+      ? { addons: input.addons }
+      : {}),
     updatedAt: new Date().toISOString(),
   });
   const next: LensStore = { ...store, lenses: [...lenses, definition] };

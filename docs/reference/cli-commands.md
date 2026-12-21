@@ -215,6 +215,7 @@ Risk of the working tree, the files you name, or a GitHub pull request
 |---|---|
 | `--base <rev>` | Diff against a git revision |
 | `--lens <name>` | Also run this lens's data-backed checks (architect, dev, qa, or a custom lens) |
+| `--deep` | Ask the agent for an independent second pass (always on for a high-risk change) |
 | `--fail-on <band>` | Exit 1 when the risk is at or above this band: low, mid, high |
 | `--limit <n>` | Maximum rows to print (default 50) |
 | `--format <fmt>` | Machine output format: sarif (GitHub code scanning) |
@@ -335,6 +336,9 @@ List, show, add or remove review lenses (shared by every repository), or overrul
 | `--check <id>` | override: the check to overrule |
 | `--path <file>` | override: the file the finding names |
 | `--note <text>` | override: why it is fine |
+| `--addon-skill <name>` | add: a skill the agent runs after Prism's review pass |
+| `--addon-instructions <text>` | add: instructions the agent follows after Prism's review pass |
+| `--addon-when <when>` | add: always (default), risk:high, or lens:<id> |
 
 ```bash
 prism lens show dev
@@ -435,6 +439,36 @@ prism route src/cli.ts src/output.ts
 ```
 
 ## Memory
+
+### `prism guideline [action] [text...]`
+
+Save, list or remove repo guidelines that modes and reviews follow
+
+| Argument | Meaning |
+|---|---|
+| `[action]` | list (default), add, or remove |
+| `[text...]` | add: the guideline; remove: its number from list |
+
+| Option | Meaning |
+|---|---|
+| `--path <file>` | add: a file whose sections are the guideline |
+| `--mode <mode>` | add: dev, qa, architect or review (repeatable; default all) |
+
+```bash
+prism guideline add "Every public function gets a test" --mode qa
+```
+
+```bash
+prism guideline add --path docs/style.md --mode dev
+```
+
+```bash
+prism guideline list
+```
+
+```bash
+prism guideline remove 1
+```
 
 ### `prism habit [action] [name]`
 

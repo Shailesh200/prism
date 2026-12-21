@@ -4797,6 +4797,43 @@ var coerce = {
   date: (arg) => ZodDate.create({ ...arg, coerce: true }),
 };
 var NEVER = INVALID;
+// ../shared/src/repo-guidance.ts
+var GUIDELINE_MODES = ["dev", "qa", "architect", "review"];
+var GuidelineItemSchema = exports_external
+  .object({
+    text: exports_external.string().trim().min(1).optional(),
+    path: exports_external.string().trim().min(1).optional(),
+    modes: exports_external
+      .array(exports_external.enum(GUIDELINE_MODES))
+      .optional(),
+  })
+  .refine((item) => item.text !== undefined || item.path !== undefined, {
+    message: "A guideline needs text or a path.",
+  });
+var ReviewAddonWhenSchema = exports_external.union([
+  exports_external.literal("always"),
+  exports_external.literal("risk:high"),
+  exports_external.string().regex(/^lens:[a-z][a-z0-9-]*$/, "lens:<id>"),
+]);
+var ReviewAddonSchema = exports_external
+  .object({
+    skill: exports_external.string().trim().min(1).optional(),
+    instructions: exports_external.string().trim().min(1).optional(),
+    when: ReviewAddonWhenSchema,
+  })
+  .refine((a) => a.skill !== undefined || a.instructions !== undefined, {
+    message: "A review add-on needs a skill or instructions.",
+  });
+var SetupGuidanceSchema = exports_external
+  .object({
+    guidelines: exports_external.array(GuidelineItemSchema).optional(),
+    review: exports_external
+      .object({ addons: exports_external.array(ReviewAddonSchema).default([]) })
+      .passthrough()
+      .optional(),
+  })
+  .passthrough();
+
 // ../shared/src/lenses.ts
 var LENS_ID = /^[a-z][a-z0-9-]{0,39}$/;
 var LensIdSchema = exports_external.string().regex(LENS_ID);
@@ -4879,6 +4916,7 @@ var LensDefinitionSchema = exports_external.object({
     .max(200)
     .default([]),
   updatedAt: exports_external.string().datetime().optional(),
+  addons: exports_external.array(ReviewAddonSchema).optional(),
 });
 var LensVerdictValueSchema = exports_external.enum(["pass", "concern", "fail"]);
 var LensReviewRecordSchema = exports_external.object({
@@ -5179,16 +5217,25 @@ function applyDefaultProcedures(lenses) {
     };
   });
 }
-function lensProcedure(lens) {
-  if (lens.procedure.trim()) return lens.procedure;
+function lensProcedure(lens, guidelines = []) {
+  const base = lens.procedure.trim()
+    ? lens.procedure
+    : [
+        lens.role,
+        lens.focus,
+        lens.tone,
+        ...lens.checklist.map((item) => `- ${item}`),
+      ]
+        .map((line) => line.trim())
+        .filter(Boolean).join(`
+`);
+  if (guidelines.length === 0) return base;
   return [
-    lens.role,
-    lens.focus,
-    lens.tone,
-    ...lens.checklist.map((item) => `- ${item}`),
-  ]
-    .map((line) => line.trim())
-    .filter(Boolean).join(`
+    base,
+    "",
+    "Repo guidelines:",
+    ...guidelines.map((line) => `- ${line}`),
+  ].join(`
 `);
 }
 var CustomLensDraftSchema = exports_external.object({
@@ -5206,6 +5253,7 @@ var CustomLensDraftSchema = exports_external.object({
   checks: exports_external
     .array(exports_external.string().trim().min(1))
     .optional(),
+  addons: exports_external.array(ReviewAddonSchema).optional(),
 });
 
 // ../shared/src/partial-index.ts

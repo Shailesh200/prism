@@ -10,7 +10,7 @@ export const guardSession = defineTool({
   title: "Guard the current session",
   alwaysLoad: true,
   description:
-    "Check my changes. With review:true, write the review from `review.reading` and do not print risk scores. Start with what the change does, then the finding count, with no Receipt on that line. Bold each group title: Critical, High, Low, and Nit. Number findings straight through. Bold each finding title. Under it, an unordered list: This code, Breaks when, Change, and Left as is. Keep `reading.notes`; a Critical stays Critical. Read `reading.targets` and only the callers and tests listed there, in the order correct, safe, load, tested, speed, then smaller code. A finding needs a concrete case. A caller that is not listed was not measured. After the findings, one explanation line and no Receipt label, then one line for what was not opened. End with one Receipt only: NO-SHIP if any finding is Critical, NOT PROVEN if any finding is High, otherwise SHIP, then the cheapest check or fix when it is not SHIP. Prism does not call a model; you write that review from the pack. Call before landing a session or to review a branch.",
+    "Check my changes. With review:true, write the review from `review.reading` and do not print risk scores. Start with what the change does, then the finding count, with no Receipt on that line. Bold each group title: Critical, High, Low, and Nit. Number findings straight through. Bold each finding title. Under it, an unordered list: This code, Breaks when, Change, and Left as is. Keep `reading.notes`; a Critical stays Critical. Read `reading.targets` and only the callers, callees and tests listed there, in the order correct, safe, load, tested, speed, then smaller code, following every rule in `reading.rules` (limit probe, load, re-check, shortcuts, smaller-code kinds, `Lean:` line, second pass when listed). Follow `reading.guidelines`. A finding needs a concrete case. A caller that is not listed was not measured. After the findings, one explanation line and no Receipt label, then one line for what was not opened. End with one Receipt only: NO-SHIP if any finding is Critical, NOT PROVEN if any finding is High, otherwise SHIP, then the cheapest check or fix when it is not SHIP. After your pass, run each `reading.addons` line. Prism does not call a model; you write that review from the pack. Call before landing a session or to review a branch.",
   inputSchema: {
     preExistingChanges: z
       .array(z.string())
@@ -51,6 +51,7 @@ export const guardSession = defineTool({
       ...(paths ? { paths } : {}),
       ...(args.base ? { base: args.base } : {}),
       ...(args.lens ? { lens: args.lens } : {}),
+      ...(args.deep ? { deep: true } : {}),
       ...(args.format ? { format: args.format } : {}),
     });
     if (!review.ok) return review;

@@ -72,3 +72,4 @@ One row per Architecture Decision Record. Status is the one written in the ADR h
 | 0066 | [Envelope is a product surface](./0066-envelope-product-surface.md) | Superseded | [ADR-0068](./0068-envelope-removed.md) |
 | 0067 | [Prism 2.0 reliability and precision decisions](./0067-prism-2-reliability-and-precision.md) | Accepted | — |
 | 0068 | [Envelope is removed](./0068-envelope-removed.md) | Accepted | — |
+| 0071 | [Review add-ons layer on top of the built-in method](./0071-review-addons.md) | Proposed | — |

@@ -44,6 +44,7 @@ const WORKSPACE_METHODS = [
   "getStackProfile",
   "graph",
   "guardSession",
+  "guidelines",
   "index",
   "listFindings",
   "listLandmarks",
