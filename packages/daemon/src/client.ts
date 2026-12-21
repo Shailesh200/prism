@@ -9,6 +9,7 @@ import { openSync, readFileSync, statSync } from "node:fs";
 import { mkdir } from "node:fs/promises";
 import { dirname, join } from "node:path";
 import type { PrismError } from "@repo-prism/shared";
+import { compareVersions } from "@repo-prism/shared/update-check";
 import { daemonDir, daemonEnabled, daemonLogPath } from "./paths.js";
 import {
   type DaemonRecord,
@@ -206,43 +207,6 @@ export async function stopDaemon(
     }
   }
   return outcome;
-}
-
-function parseVersion(version: string): {
-  readonly core: readonly number[];
-  readonly pre: readonly string[];
-} {
-  const [main = "", pre] = version.split("-", 2);
-  return {
-    core: main.split(".").map((part) => Number.parseInt(part, 10) || 0),
-    pre: pre ? pre.split(".") : [],
-  };
-}
-
-/** Semver order, prerelease below release (`2.0.0-rc.1 < 2.0.0`). */
-export function compareVersions(a: string, b: string): number {
-  const left = parseVersion(a);
-  const right = parseVersion(b);
-  for (let i = 0; i < 3; i += 1) {
-    const diff = (left.core[i] ?? 0) - (right.core[i] ?? 0);
-    if (diff !== 0) return Math.sign(diff);
-  }
-  if (left.pre.length === 0 || right.pre.length === 0) {
-    return Math.sign(right.pre.length - left.pre.length);
-  }
-  for (let i = 0; i < Math.max(left.pre.length, right.pre.length); i += 1) {
-    const x = left.pre[i];
-    const y = right.pre[i];
-    if (x === undefined) return -1;
-    if (y === undefined) return 1;
-    const nx = /^\d+$/.test(x) ? Number(x) : null;
-    const ny = /^\d+$/.test(y) ? Number(y) : null;
-    if (nx !== null && ny !== null && nx !== ny) return Math.sign(nx - ny);
-    if (nx !== null && ny === null) return -1;
-    if (nx === null && ny !== null) return 1;
-    if (x !== y) return x < y ? -1 : 1;
-  }
-  return 0;
 }
 
 /**

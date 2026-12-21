@@ -24,7 +24,11 @@ import {
   type InstallHost,
 } from "./hosts.js";
 import { wipe1x } from "./wipe.js";
+import { pluginDefinition } from "@repo-prism/plugin";
 import { stillOnDisk } from "../commands/install.js";
+
+/** Every command the pack ships (M-102 §B2). */
+const COMMAND_IDS = [...pluginDefinition("0.0.0").commands];
 
 const dirs: string[] = [];
 afterEach(() => {
@@ -221,6 +225,11 @@ describe("host writers (plan §2.1, §5.10)", () => {
     const pack = temp();
     put(join(pack, "hooks", "prism-hook.mjs"), "");
     put(join(pack, "skills", "prism", "SKILL.md"), "# skill");
+    for (const id of COMMAND_IDS)
+      put(
+        join(pack, "commands", `${id}.md`),
+        `---\ndescription: ${id}\ndisable-model-invocation: true\n---\n\nRun ${id}: $ARGUMENTS\n`,
+      );
     return {
       host,
       scope,
@@ -371,6 +380,47 @@ describe("host writers (plan §2.1, §5.10)", () => {
     expect(shim).toContain(
       JSON.stringify(join(t.pack, "hooks", "prism-hook.mjs")),
     );
+  });
+
+  it("M-102: claude and cursor get every slash command; uninstall removes them", () => {
+    for (const scope of ["user", "project"] as const) {
+      const c = target("claude", scope);
+      // A real repository is never empty: uninstall must not prune its root.
+      put(join(c.root, "README.md"), "# repo");
+      put(join(c.home, ".profile"), "");
+      const claudeFiles = installHost(c).files;
+      const claudeDir = join(
+        scope === "user" ? c.home : c.root,
+        ".claude",
+        "commands",
+      );
+      for (const id of COMMAND_IDS) {
+        const text = readFileSync(join(claudeDir, `${id}.md`), "utf8");
+        expect(text).toContain("disable-model-invocation: true");
+      }
+      for (const file of claudeFiles) removeInstallFile(file);
+      expect(existsSync(claudeDir)).toBe(false);
+      expect(existsSync(c.root)).toBe(true);
+
+      const k = target("cursor", scope);
+      put(join(k.root, "README.md"), "# repo");
+      put(join(k.home, ".profile"), "");
+      const cursorFiles = installHost(k).files;
+      const cursorDir = join(
+        scope === "user" ? k.home : k.root,
+        ".cursor",
+        "commands",
+      );
+      expect(readdirSync(cursorDir).sort()).toEqual(
+        COMMAND_IDS.map((id) => `${id}.md`).sort(),
+      );
+      // Cursor reads plain markdown: no Claude frontmatter.
+      expect(readFileSync(join(cursorDir, "prism-qa.md"), "utf8")).toBe(
+        "Run prism-qa: $ARGUMENTS\n",
+      );
+      for (const file of cursorFiles) removeInstallFile(file);
+      expect(existsSync(cursorDir)).toBe(false);
+    }
   });
 
   it("writeBlock replaces its own block in place", () => {
