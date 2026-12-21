@@ -253,7 +253,10 @@ describe("auto-Prepare through the daemon", () => {
     const during: number[] = [];
     for (let i = 0; i < 5; i += 1) {
       const answer = await ask();
-      expect(answer.body).toMatchObject({ ok: true, value: { status: "indexing" } });
+      expect(answer.body).toMatchObject({
+        ok: true,
+        value: { status: "indexing" },
+      });
       during.push(answer.ms);
     }
     // The old route waited INDEX_ANSWER_MS (2 s) before answering.

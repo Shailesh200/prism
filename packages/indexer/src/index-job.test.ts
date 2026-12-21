@@ -117,7 +117,10 @@ describe("runIndexJob", () => {
     const root = await mkdtemp(join(tmpdir(), "prism-yield-"));
     await mkdir(join(root, "src"));
     for (let i = 0; i < 30; i += 1)
-      await writeFile(join(root, "src", `f${i}.ts`), `export const v${i} = ${i};\n`);
+      await writeFile(
+        join(root, "src", `f${i}.ts`),
+        `export const v${i} = ${i};\n`,
+      );
     const real = createAnalyzerHost({
       plugins: [createTypescriptPlugin(), createNoopPlugin()],
     });
