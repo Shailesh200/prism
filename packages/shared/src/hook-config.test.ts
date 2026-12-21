@@ -11,6 +11,7 @@ import { tmpdir, userInfo } from "node:os";
 import { join } from "node:path";
 import { afterEach, describe, expect, it } from "vitest";
 import {
+  addClaudeHooks,
   CLAUDE_HOOK_PLAN,
   claudeHookEntries,
   EARLIER_CLAUDE_HOOK_PLANS,
@@ -101,6 +102,26 @@ describe("hook config plan (round 4)", () => {
       from: "2.0.3",
       launcher,
     });
+  });
+
+  it("M-104 upgrades the plan before the PreCompact handoff, and adds setup hooks once", () => {
+    const { launcher } = pack();
+    const hooks = claudeHookEntries(
+      launcher,
+      EARLIER_CLAUDE_HOOK_PLANS["2.0.3-before-handoff"]!,
+    );
+    expect(inspectClaudeHooks(hooks)).toEqual({
+      state: "outdated",
+      from: "2.0.3-before-handoff",
+      launcher,
+    });
+    expect(
+      CLAUDE_HOOK_PLAN.find((group) => group.on === "PreCompact")?.steps,
+    ).toEqual([{ event: "handoff", timeout: 10 }]);
+    const extra = [{ event: "Stop", command: "npm run lint" }];
+    const once = addClaudeHooks(USER_HOOKS, extra);
+    expect(addClaudeHooks(once, extra)).toEqual(once);
+    expect(once.Stop).toHaveLength(USER_HOOKS.Stop.length + 1);
   });
 
   it("knows a plan an earlier release wrote", () => {

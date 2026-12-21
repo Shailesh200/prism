@@ -373,7 +373,7 @@ describe("setup export (M-104)", () => {
     });
     expect(file.hooks).toEqual([{ event: "Stop", command: "npm test" }]);
     expect(file.agents).toHaveLength(1);
-    expect(file.review).toEqual({ lenses: ["qa"] });
+    expect(file.review).toEqual({ addons: [], lenses: ["qa"] });
     expect(result.value.skipped.map((s) => s.field)).toEqual([
       "mcpServers.local.args[0]",
     ]);
