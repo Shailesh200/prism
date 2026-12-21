@@ -7,7 +7,6 @@ export {
   callDaemonTool,
   claimFiles,
   compareBuildIds,
-  compareVersions,
   daemonHealth,
   daemonReady,
   daemonBuildIdFor,

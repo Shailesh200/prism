@@ -167,6 +167,39 @@ function copySkills(target: InstallTarget, dest: string): InstallFile[] {
   return files;
 }
 
+/**
+ * Commands earlier packs installed and this one does not ship. Each host's
+ * commands folder loses them on the next install, like RETIRED_SKILLS.
+ */
+const RETIRED_COMMANDS: readonly string[] = [];
+
+/**
+ * Copy the pack's slash commands (`commands/<id>.md`) into a host's commands
+ * folder. Cursor reads plain markdown, so it gets the body without the
+ * Claude frontmatter (`$ARGUMENTS` is the text after the command in both).
+ */
+function copyCommands(
+  target: InstallTarget,
+  dest: string,
+  stripFrontmatter: boolean,
+): InstallFile[] {
+  const source = join(target.pack, "commands");
+  if (!existsSync(source)) return [];
+  for (const name of RETIRED_COMMANDS)
+    rmSync(join(dest, `${name}.md`), { force: true });
+  return readdirSync(source)
+    .filter((name) => name.endsWith(".md"))
+    .map((name) => {
+      const text = readFileSync(join(source, name), "utf8");
+      const to = join(dest, name);
+      atomicWrite(
+        to,
+        stripFrontmatter ? text.replace(/^---\n[\s\S]*?\n---\n+/, "") : text,
+      );
+      return { kind: "file", path: to } as const;
+    });
+}
+
 function claude(target: InstallTarget): HostResult {
   const base =
     target.scope === "user"
@@ -193,6 +226,7 @@ function claude(target: InstallTarget): HostResult {
       { kind: "json-key", path: mcpPath, key: ["mcpServers", "prism"] },
       { kind: "claude-hooks", path: settingsPath },
       ...copySkills(target, join(base, "skills")),
+      ...copyCommands(target, join(base, "commands"), false),
     ],
     notes: [],
   };
@@ -206,6 +240,13 @@ function cursor(target: InstallTarget): HostResult {
   setJsonKey(mcpPath, ["mcpServers", "prism"], mcpEntry(target));
   const files: InstallFile[] = [
     { kind: "json-key", path: mcpPath, key: ["mcpServers", "prism"] },
+    ...copyCommands(
+      target,
+      target.scope === "user"
+        ? join(target.home, ".cursor", "commands")
+        : join(target.root, ".cursor", "commands"),
+      true,
+    ),
   ];
   const notes: string[] = [];
   if (target.scope === "project") {

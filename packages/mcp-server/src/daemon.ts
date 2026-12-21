@@ -148,6 +148,7 @@ export async function daemonRootRoutes(): Promise<
   Map<string, DaemonRootRoute>
 > {
   const { recordSessionBaseline } = await import("./safety/receipt-service.js");
+  const { scanOutcomes } = await import("@repo-prism/core");
   return new Map<string, DaemonRootRoute>([
     [
       "/v1/handoff",
@@ -165,7 +166,12 @@ export async function daemonRootRoutes(): Promise<
         parseArgs: (raw) => parseWith(SessionArgs, raw),
         call: async (root, args) => {
           const { sessionId } = args as z.infer<typeof SessionArgs>;
-          return recordSessionBaseline(root, sessionId);
+          const baseline = recordSessionBaseline(root, sessionId);
+          // M-105: read new history for reverts/fixes after answering; never awaited.
+          void scanOutcomes(root).catch((error: unknown) =>
+            degraded("daemon.outcome_scan", error, root),
+          );
+          return baseline;
         },
       },
     ],

@@ -22,13 +22,13 @@ import {
   ok,
   prismError,
 } from "@repo-prism/shared";
+import { compareVersions } from "@repo-prism/shared/update-check";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import {
   callDaemonRoute,
   claimFiles,
   callDaemonTool,
   compareBuildIds,
-  compareVersions,
   daemonHealth,
   daemonReady,
   ensureDaemon,

@@ -14,11 +14,21 @@ import {
   PRISM_CORE_VERSION,
   setupStatus,
 } from "@repo-prism/core";
-import { err, ok, prismError, PrismErrorCode } from "@repo-prism/shared";
+import {
+  err,
+  ok,
+  prismError,
+  PrismErrorCode,
+  unusedTools,
+} from "@repo-prism/shared";
 import { workspaceCacheDir } from "@repo-prism/shared/prism-home";
 import { readInstallRecord } from "@repo-prism/shared/prism-bin";
 import { habitsDir, readHabits } from "@repo-prism/shared/habits";
-import { resolveStrength } from "@repo-prism/shared/user-config";
+import { readEventLines } from "@repo-prism/shared/events";
+import {
+  loadUserConfigSync,
+  resolveStrength,
+} from "@repo-prism/shared/user-config";
 import { stopDaemon } from "@repo-prism/daemon";
 import { INSTALL_HOSTS, type InstallHost } from "../install/hosts.js";
 import { hookConfigChecks } from "../install/hook-health.js";
@@ -96,6 +106,30 @@ export async function setupChecks(
           : untrusted
             ? "its MCP servers and hooks are not approved: run `prism setup apply`"
             : "prism.setup.json applied",
+    },
+  ];
+}
+
+/**
+ * M-105: tools this repository has not called in 30 days, as a suggestion.
+ * Never turns anything off; `prism tools disable` does that on request.
+ */
+export function unusedToolChecks(
+  root: string,
+  env: NodeJS.ProcessEnv = process.env,
+  now: number = Date.now(),
+): Check[] {
+  const config = loadUserConfigSync(env);
+  const disabled = new Set(config.ok ? (config.value.disabledTools ?? []) : []);
+  const unused = unusedTools(readEventLines(env).lines, root, now).filter(
+    (name) => !disabled.has(name),
+  );
+  if (unused.length === 0) return [];
+  return [
+    {
+      label: "Tools",
+      status: "ok",
+      detail: `unused here for 30 days: ${unused.join(", ")}; fewer tools cost less context: prism tools disable ${unused.join(" ")}`,
     },
   ];
 }
@@ -229,6 +263,7 @@ export const doctorCommand: CommandHandler = async (context) => {
   );
   checks.push(...(await habitsChecks()));
   checks.push(...(await setupChecks(context.workspace.path)));
+  checks.push(...unusedToolChecks(context.workspace.path));
 
   if (context.args.positionals[0] === "skills") {
     const skills = checkSkills(context.workspace.path);

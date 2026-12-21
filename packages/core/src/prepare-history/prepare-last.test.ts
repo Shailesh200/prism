@@ -4,7 +4,10 @@ import { join } from "node:path";
 import { afterEach, describe, expect, it } from "vitest";
 import { EMPTY_WORK_ORDER, type PrepareChange } from "@repo-prism/shared";
 import {
+  checkPlan,
+  planForSession,
   PREPARE_HISTORY_LIMIT,
+  summarizePrepareChange,
   readLastPrepareChange,
   readPrepareHistory,
   writeLastPrepareChange,
@@ -149,5 +152,70 @@ describe("prepare history (M-074 Console polish)", () => {
     await writeLastPrepareChange("/tmp/repo-a", sample(), env);
     const historyB = await readPrepareHistory("/tmp/repo-b", env);
     expect(historyB).toHaveLength(0);
+  });
+});
+
+describe("plan vs finish (M-108 C4)", () => {
+  it("persists acceptance points with the run", async () => {
+    const home = await mkdtemp(join(tmpdir(), "prism-prep-home-"));
+    temps.push(home);
+    const env = { PRISM_HOME: home };
+    await writeLastPrepareChange("/repo", sample(), env, [
+      "cache hits skip the fetch",
+    ]);
+    const last = await readLastPrepareChange("/repo", env);
+    expect(last?.done).toEqual(["cache hits skip the fetch"]);
+  });
+
+  it("a point without evidence is not proven and names the cheapest proof", () => {
+    const run = summarizePrepareChange("/repo", sample(), [
+      "hits cached",
+      "misses fetch",
+    ]);
+    const plan = checkPlan(
+      run,
+      [
+        "src/users/fetchUser.ts",
+        "src/users/fetchUser.test.ts",
+        "src/billing/x.ts",
+      ],
+      ["fetchUser.test.ts > returns cached", ""],
+    );
+    expect(plan.acceptance).toEqual([
+      {
+        point: "hits cached",
+        status: "evidenced",
+        evidence: "fetchUser.test.ts > returns cached",
+      },
+      { point: "misses fetch", status: "missing" },
+    ]);
+    expect(plan.outsidePack).toEqual(["src/billing/x.ts"]);
+    expect(plan.verdict).toBe("not_proven");
+    expect(plan.proof).toContain('acceptance point 2 ("misses fetch")');
+  });
+
+  it("every point evidenced is met", () => {
+    const run = summarizePrepareChange("/repo", sample(), ["hits cached"]);
+    const plan = checkPlan(run, ["src/users/fetchUser.ts"], ["test passes"]);
+    expect(plan.verdict).toBe("met");
+    expect(plan.proof).toBeUndefined();
+  });
+
+  it("picks the newest run with acceptance points from this session", () => {
+    const old = {
+      ...summarizePrepareChange("/r", sample(), ["old"]),
+      generatedAt: "2026-01-01T00:00:00.000Z",
+    };
+    const mine = {
+      ...summarizePrepareChange("/r", sample(), ["mine"]),
+      generatedAt: "2026-02-01T00:00:00.000Z",
+    };
+    const hook = {
+      ...summarizePrepareChange("/r", sample()),
+      generatedAt: "2026-02-02T00:00:00.000Z",
+    };
+    expect(planForSession([hook, mine, old])?.done).toEqual(["mine"]);
+    expect(planForSession([hook, old], "2026-01-15T00:00:00.000Z")).toBe(hook);
+    expect(planForSession([old], "2026-01-15T00:00:00.000Z")).toBeUndefined();
   });
 });

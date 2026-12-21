@@ -1,5 +1,7 @@
 import { z } from "zod";
+import { repoGuidelines } from "@repo-prism/core";
 import { writeLastPrepareChange } from "@repo-prism/core/prepare-history";
+import { lensProcedure } from "@repo-prism/shared/lens-store";
 import {
   PREPARE_RESPONSE_BUDGET,
   PREPARE_RESPONSE_CEILING,
@@ -12,6 +14,7 @@ import { defineTool } from "../tool-registry.js";
 import { dedupePrepareChange } from "@repo-prism/shared/session-dedupe";
 import { promptLens } from "../safety/prompt-context.js";
 import { otherSessions } from "../safety/claims.js";
+import { guidelineModeFor } from "../safety/lenses.js";
 
 /** Set by `prism install` for hosts whose prompt hook already shows the line and lens. */
 export const PROMPT_HOOK_ENV = "PRISM_PROMPT_HOOK";
@@ -52,6 +55,12 @@ export const prepareChange = defineTool({
       .describe(
         "sessionId: ignore prior sends and resend full context (e.g. after host compaction).",
       ),
+    done: z
+      .array(z.string().min(1))
+      .optional()
+      .describe(
+        "Acceptance points: what must be true when the change is finished. guard_session asks for evidence of each.",
+      ),
   },
   async call({ workspace, workspaceRoot, env }, args) {
     const result = await workspace.prepareChange({
@@ -75,7 +84,7 @@ export const prepareChange = defineTool({
         ...(env ? { env } : {}),
       }).prep;
     }
-    await writeLastPrepareChange(workspaceRoot, value, env);
+    await writeLastPrepareChange(workspaceRoot, value, env, args.done);
     return { ok: true as const, value };
   },
   // Hosts with no prompt hook (Cursor agent, opencode) get here what the hook
@@ -94,13 +103,36 @@ export const prepareChange = defineTool({
     ).catch(() => []);
     if (others.length > 0) value = { ...(value as object), otherSessions: others };
     if (env[PROMPT_HOOK_ENV] === "1") return value;
-    const lens = await promptLens(
+    const picked = await promptLens(
       workspaceRoot,
       args.task,
       "change",
       args.sessionId ?? SERVER_SESSION,
       env,
     ).catch(() => undefined);
+    // The mode's repo guidelines ride on its procedure (M-103 C2).
+    const guidelines = picked
+      ? repoGuidelines(workspaceRoot, {
+          mode: guidelineModeFor(picked.id),
+          env,
+        }).lines
+      : [];
+    const lens =
+      picked && guidelines.length > 0
+        ? {
+            ...picked,
+            procedure: lensProcedure(
+              {
+                role: "",
+                focus: "",
+                tone: "",
+                checklist: [],
+                procedure: picked.procedure,
+              },
+              guidelines,
+            ),
+          }
+        : picked;
     const pack = buildPromptPack({
       prep: value as PrepareChange,
       prompt: args.task,
@@ -117,7 +149,10 @@ export const prepareChange = defineTool({
       ...(tools.has("receipt")
         ? {
             finish:
-              "After editing, call receipt and report its verdict in one line.",
+              "After editing, call receipt and report its verdict in one line." +
+              (args.done?.length
+                ? " Then call guard_session with evidence for each acceptance point."
+                : ""),
           }
         : {}),
       ...(value as object),

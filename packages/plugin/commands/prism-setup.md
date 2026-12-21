@@ -1,12 +1,11 @@
 ---
-description: Apply, preview or export this repository's shared Prism setup (prism.setup.json)
+description: Export or apply this repository's shared Prism setup file
 disable-model-invocation: true
 ---
 
-Run `prism setup` with what the user typed after the command (`apply`,
-`status` or `export`; `status` when nothing was typed).
+Arguments: $ARGUMENTS (`export` or `apply`)
 
-For `apply`, run `prism setup apply --dry-run` first and show the user what it
-would change. If it lists MCP servers or hooks under "Not written", show those
-commands and ask the user before you run `prism setup apply --yes`: they run
-code on this machine. Never add `--yes` on your own.
+Run `prism setup export` (write `prism.setup.json` from this setup) or
+`prism setup apply` (take the setup the repository's `prism.setup.json`
+describes) in the workspace, as the user asked. Show what it printed. If the
+command does not exist in this Prism, say so and suggest `/prism-upgrade`.

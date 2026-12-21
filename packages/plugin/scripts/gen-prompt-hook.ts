@@ -3,7 +3,9 @@
  * Claude hook runs in its own process:
  * - `hooks/prompt-hook.mjs` from shared/src/prompt-hook.ts;
  * - `hooks/hook-config.mjs` from shared/src/hook-config.ts (round 4: the
- *   session hook upgrades an old Prism hook config in place).
+ *   session hook upgrades an old Prism hook config in place);
+ * - `hooks/tips.mjs` and `hooks/update-check.mjs` (M-102: the stop hook's
+ *   tip, the session hook's cache-only update notice).
  */
 import { existsSync, readFileSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
@@ -31,6 +33,27 @@ const BUNDLES = [
  * from packages/shared/src/hook-config.ts by \`bun run gen:prompt-hook\`
  * (packages/plugin); \`hook-config.contract.test.ts\` holds the two to the
  * same answers. Do not edit by hand: regenerate.
+ */
+`,
+  },
+  {
+    name: "tips",
+    header: `/**
+ * Dependency-free copy of \`@repo-prism/shared/tips\` for the stop hook's
+ * tip line. Generated from packages/shared/src/tips.ts by
+ * \`bun run gen:prompt-hook\` (packages/plugin); \`tips.contract.test.ts\`
+ * holds the two to the same answers. Do not edit by hand: regenerate.
+ */
+`,
+  },
+  {
+    name: "update-check",
+    header: `/**
+ * Dependency-free copy of \`@repo-prism/shared/update-check\` for the
+ * session hook's cache-only update notice. Generated from
+ * packages/shared/src/update-check.ts by \`bun run gen:prompt-hook\`
+ * (packages/plugin); \`tips.contract.test.ts\` holds the two to the same
+ * answers. Do not edit by hand: regenerate.
  */
 `,
   },

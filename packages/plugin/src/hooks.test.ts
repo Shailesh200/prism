@@ -101,6 +101,8 @@ function isolatedHook(home: string): string {
     "classify-prompt.mjs",
     "prompt-hook.mjs",
     "hook-config.mjs",
+    "tips.mjs",
+    "update-check.mjs",
     "prism-rules.md",
   ]) {
     writeFileSync(
@@ -727,6 +729,121 @@ describe("stop hook (round 2)", () => {
     } finally {
       server.close();
     }
+  });
+});
+
+describe("M-102: tips at stop, update notice at session start, mode commands", () => {
+  const receipt = {
+    id: "r1",
+    verdict: "not_proven",
+    reason: "untested",
+    checksState: "pending",
+    touched: { files: ["src/cart.test.ts"], totalFiles: 1, dependents: 0 },
+    checks: [],
+    testFiles: [],
+    unsupported: [],
+    lensFindings: [],
+  };
+
+  it("one tip under the receipt on every third stop, relevant first; none for Cursor", async () => {
+    const { home, cwd } = layout({
+      orientation: "x",
+      offLimits: [],
+      needsSignOff: [],
+    });
+    const server = await fakeDaemon(home, { receipt });
+    try {
+      const lines: string[] = [];
+      for (let i = 0; i < 3; i++) {
+        const { out } = await runAsync("stop", home, {
+          cwd,
+          session_id: "tip-1",
+        });
+        lines.push(out.systemMessage ?? "");
+      }
+      expect(lines[0]).not.toContain("Prism tip");
+      expect(lines[1]).not.toContain("Prism tip");
+      // The receipt still leads; the tip is the edited test file's.
+      expect(lines[2]).toMatch(/^Prism · NOT PROVEN \(untested\)/);
+      expect(lines[2]).toContain("Prism tip · `/prism-qa`");
+      const cursor: string[] = [];
+      for (let i = 0; i < 3; i++) {
+        const { out } = await runAsync("stop", home, {
+          cwd,
+          session_id: "tip-2",
+          workspace_roots: [cwd],
+        });
+        cursor.push(out.systemMessage ?? "");
+      }
+      expect(cursor.join("\n")).not.toContain("Prism tip");
+      // Off switch.
+      const off: string[] = [];
+      for (let i = 0; i < 3; i++) {
+        const { out } = await runAsync(
+          "stop",
+          home,
+          { cwd, session_id: "tip-3" },
+          { PRISM_TIPS: "0" },
+        );
+        off.push(out.systemMessage ?? "");
+      }
+      expect(off.join("\n")).not.toContain("Prism tip");
+    } finally {
+      server.close();
+    }
+  });
+
+  it("session start reads only the update cache and says a new version once", () => {
+    const { home, cwd } = layout({
+      orientation: "x",
+      offLimits: [],
+      needsSignOff: [],
+    });
+    writeFileSync(
+      join(home, "install.json"),
+      JSON.stringify({ version: "2.0.3", bin: "/x" }),
+    );
+    writeFileSync(
+      join(home, "update.json"),
+      JSON.stringify({ checkedAt: new Date().toISOString(), latest: "2.1.0" }),
+    );
+    const first = run("session", home, { cwd }) as { systemMessage?: string };
+    expect(first.systemMessage).toContain(
+      "Prism 2.1.0 available — run `/prism-upgrade` (or `prism upgrade`)",
+    );
+    const second = run("session", home, { cwd }) as { systemMessage?: string };
+    expect(second.systemMessage ?? "").not.toContain("available");
+  });
+
+  it("a mode command sets the mode through the plugin hook; a notification gets nothing", async () => {
+    const { home, cwd } = layout({
+      orientation: "x",
+      offLimits: [],
+      needsSignOff: [],
+    });
+    const { out } = await runAsync("prompt", home, {
+      cwd,
+      session_id: "mode-1",
+      prompt: "/prism-architect keep the public API",
+    });
+    expect(out.systemMessage).toBe("Prism · mode Architect lens");
+    expect(out.hookSpecificOutput?.additionalContext).toContain(
+      "Guideline for this session: keep the public API",
+    );
+    const file = join(
+      home,
+      "workspaces",
+      workspaceHash(cwd),
+      "session",
+      "mode-1.json",
+    );
+    expect(JSON.parse(readFileSync(file, "utf8")).mode).toBe("architect");
+    const note = await runAsync("prompt", home, {
+      cwd,
+      session_id: "mode-1",
+      prompt: "<task-notification>agent done</task-notification>",
+    });
+    expect(note.out).toEqual({});
   });
 });
 

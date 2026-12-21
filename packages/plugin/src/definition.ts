@@ -18,7 +18,19 @@ export type CommandId =
   | "prism-review"
   | "prism-check"
   | "prism-graph"
-  | "prism-setup";
+  | "prism-dev"
+  | "prism-qa"
+  | "prism-architect"
+  | "prism-mode"
+  | "prism-habit"
+  | "prism-index"
+  | "prism-impact"
+  | "prism-delete"
+  | "prism-overview"
+  | "prism-guideline"
+  | "prism-setup"
+  | "prism-handoff"
+  | "prism-upgrade";
 
 export type PluginDefinition = {
   readonly name: string;
@@ -60,7 +72,24 @@ export function pluginDefinition(version: string): PluginDefinition {
       "mcp",
     ],
     skills: ["prism"],
-    commands: ["prism-review", "prism-check", "prism-graph", "prism-setup"],
+    commands: [
+      "prism-review",
+      "prism-check",
+      "prism-graph",
+      "prism-dev",
+      "prism-qa",
+      "prism-architect",
+      "prism-mode",
+      "prism-habit",
+      "prism-index",
+      "prism-impact",
+      "prism-delete",
+      "prism-overview",
+      "prism-guideline",
+      "prism-setup",
+      "prism-handoff",
+      "prism-upgrade",
+    ],
   };
 }
 

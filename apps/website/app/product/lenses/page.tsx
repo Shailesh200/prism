@@ -73,7 +73,7 @@ const STEPS = [
   {
     title: "Your agent works that way",
     body: "The lens joins your request with its steps.",
-    eg: "Lens: QA · “Find bugs. Do not redesign.”",
+    eg: "Lens: QA · “Prove the change with a test, then find bugs.”",
   },
   {
     title: "The change is checked",
@@ -259,12 +259,13 @@ export default function LensesPage() {
                 <Bubble who="prism">
                   <span className="w">Lens: QA</span>
                   <br />
-                  You are the QA lens. Find bugs. Do not redesign the feature.
+                  You are the QA lens. Prove the change with a test, then find
+                  bugs. Do not redesign the feature.
                   <br />
                   1. Read the code the task names and the tests that reach it.
                   <br />
-                  2. State a concrete failure: the input, what the code does,
-                  what goes wrong…
+                  2. Write the missing test first: the case the change must
+                  handle…
                 </Bubble>
                 <Bubble who="agent" name="Agent">
                   credit-note.ts has no test. Input [] gives -0; here is the
