@@ -101,11 +101,11 @@ function buildProgram(): Command {
     )
     .option(
       "--max-file-bytes <n>",
-      "Skip hashing files larger than this (overrides .prism/config.json)",
+      "Skip hashing files larger than this (overrides the repository config)",
     )
     .option(
       "--exclude <glob>",
-      "Extra ignore glob (repeatable; overrides/adds to .prism/config.json)",
+      "Extra ignore glob (repeatable; adds to the repository config)",
       collectExcludes,
       [] as string[],
     )

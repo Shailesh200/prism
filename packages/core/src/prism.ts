@@ -21,6 +21,7 @@ import type {
 } from "./ports.js";
 import { createWorkspace, type PrismWorkspace } from "./workspace.js";
 import { PRISM_API_LEVEL, PRISM_CORE_VERSION } from "./version.js";
+import { setupApply, setupExport, setupPlan, setupStatus } from "./setup.js";
 
 export type PrismClientOptions = {
   /** Override capability advertisement (tests / progressive enablement). */
@@ -57,6 +58,14 @@ export type PrismClient = {
    * Open a repository workspace at an absolute filesystem path.
    */
   openRepository(rootAbsolutePath: string): Result<PrismWorkspace, PrismError>;
+  /** Write `prism.setup.json` from what the user customised (M-104). */
+  setupExport: typeof setupExport;
+  /** What `setupApply` would change, writing nothing. */
+  setupPlan: typeof setupPlan;
+  /** Render `prism.setup.json` into each agent host's files. */
+  setupApply: typeof setupApply;
+  /** Is the setup file applied here; what drifted. */
+  setupStatus: typeof setupStatus;
 };
 
 function resolvePorts(options: PrismClientOptions): PrismEnginePorts {
@@ -138,6 +147,10 @@ export const Prism = {
         }
         return ports.stack.detectWorkspaceProfile(trimmed);
       },
+      setupExport,
+      setupPlan,
+      setupApply,
+      setupStatus,
       openRepository(rootAbsolutePath: string) {
         const trimmed = rootAbsolutePath.trim();
         if (!trimmed) {

@@ -18,8 +18,8 @@ import {
 } from "node:fs";
 var PRISM_HOOK_FILE = "prism-hook.mjs";
 var EDIT_MATCHER = "Write|Edit|NotebookEdit";
-var CLAUDE_HOOKS_VERSION = "2.0.0";
-var CLAUDE_HOOK_PLAN = [
+var CLAUDE_HOOKS_VERSION = "2.1.0";
+var BEFORE_HANDOFF = [
   { on: "SessionStart", steps: [{ event: "session", timeout: 5 }] },
   { on: "UserPromptSubmit", steps: [{ event: "prompt", timeout: 8 }] },
   {
@@ -40,13 +40,17 @@ var CLAUDE_HOOK_PLAN = [
     ],
   },
 ];
+var CLAUDE_HOOK_PLAN = [
+  ...BEFORE_HANDOFF,
+  { on: "PreCompact", steps: [{ event: "handoff", timeout: 10 }] },
+];
 var EARLIER_CLAUDE_HOOK_PLANS = {
-  "2.0.0-pre": CLAUDE_HOOK_PLAN.map((group) =>
+  "2.0.0-pre": BEFORE_HANDOFF.map((group) =>
     group.on === "Stop"
       ? { on: "Stop", steps: [{ event: "stop", timeout: 120 }] }
       : group,
   ),
-  "2.0.3": CLAUDE_HOOK_PLAN.map((group) =>
+  "2.0.3": BEFORE_HANDOFF.map((group) =>
     group.on === "Stop"
       ? {
           on: "Stop",
@@ -57,6 +61,7 @@ var EARLIER_CLAUDE_HOOK_PLANS = {
         }
       : group,
   ),
+  "2.0.3-before-handoff": BEFORE_HANDOFF,
 };
 function planHash(plan) {
   const canonical = plan
@@ -123,6 +128,29 @@ function mergeClaudeHooks(hooks, launcher) {
     merged[on] = [...(merged[on] ?? []), ...entries];
   }
   return merged;
+}
+function addClaudeHooks(hooks, extra) {
+  const out =
+    hooks && typeof hooks === "object" && !Array.isArray(hooks)
+      ? { ...hooks }
+      : {};
+  for (const hook of extra) {
+    const entries = Array.isArray(out[hook.event]) ? out[hook.event] : [];
+    const present = entries.some(
+      (entry) =>
+        (entry?.matcher ?? undefined) === hook.matcher &&
+        (entry?.hooks ?? []).some((h) => h?.command === hook.command),
+    );
+    if (present) continue;
+    out[hook.event] = [
+      ...entries,
+      {
+        ...(hook.matcher ? { matcher: hook.matcher } : {}),
+        hooks: [{ type: "command", command: hook.command }],
+      },
+    ];
+  }
+  return out;
 }
 var KNOWN_KEYS = new Set(["type", "command", "timeout", "asyncRewake"]);
 function inspectClaudeHooks(hooks) {
@@ -295,6 +323,7 @@ export {
   hookRefreshLine,
   claudeInstallCommand,
   claudeHookEntries,
+  addClaudeHooks,
   PRISM_HOOK_FILE,
   EDIT_MATCHER,
   EARLIER_CLAUDE_HOOK_PLANS,

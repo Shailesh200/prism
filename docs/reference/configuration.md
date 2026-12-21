@@ -16,7 +16,7 @@ Prism combines these sources:
 1. A builtin list of directories nobody wants indexed
 2. Your `.gitignore`
 3. `.prismignore` at the repository root, if present
-4. Optional `excludeGlobs` in [`.prism/config.json`](#prismconfigjson)
+4. Optional `excludeGlobs` in [the repository config](#repository-config)
 
 `.prismignore` uses gitignore syntax and applies on top of the others. Use it
 for things that belong in the repository but not in the analysis — generated
@@ -31,9 +31,13 @@ Defaults already cover `node_modules`, `dist`, `build`, `.next`, `out`,
 `coverage`, `.git`, `.turbo`, `.cache`, minified JavaScript and source maps, plus
 ecosystem-specific additions once Prism detects the ecosystem.
 
-## `.prism/config.json`
+## Repository config
 
-Indexing settings shared by the CLI and the MCP server (read when a workspace opens):
+`~/.prism/workspaces/<key>/config.json`, one per repository, outside the
+repository (`<key>` is a hash of the repository path). Indexing settings and
+the per-repository `strength`, shared by the CLI and the MCP server (read when
+a workspace opens). It is personal; the file a team commits is
+[`prism.setup.json`](/docs/guides/share-your-setup).
 
 ```json
 {
@@ -47,7 +51,7 @@ Indexing settings shared by the CLI and the MCP server (read when a workspace op
 | `excludeGlobs` | Extra gitignore-style patterns |
 | `maxFileBytes` | Skip hashing files larger than this; `null` = no limit |
 
-Precedence when indexing: CLI / API flags → `.prism/config.json` → defaults
+Precedence when indexing: CLI / API flags → repository config → defaults
 (5 MiB max file size).
 
 ## Environment variables
@@ -60,7 +64,7 @@ Precedence when indexing: CLI / API flags → `.prism/config.json` → defaults
 
 ## CLI
 
-Most behaviour is flags; indexing also honours [`.prism/config.json`](#prismconfigjson).
+Most behaviour is flags; indexing also honours [the repository config](#repository-config).
 See [using the CLI](/docs/usage) for global options and
 [the command reference](/docs/reference/cli-commands) for per-command options.
 

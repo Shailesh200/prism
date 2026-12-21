@@ -73,6 +73,7 @@ One row per Architecture Decision Record. Status is the one written in the ADR h
 | 0067 | [Prism 2.0 reliability and precision decisions](./0067-prism-2-reliability-and-precision.md) | Accepted | — |
 | 0068 | [Envelope is removed](./0068-envelope-removed.md) | Accepted | — |
 | 0069 | [Modes are sticky per session](./0069-sticky-modes.md) | Accepted | — |
+| 0070 | [`prism.setup.json` is the one shared setup file](./0070-shared-setup-file.md) | Proposed | — |
 | 0071 | [Review add-ons layer on top of the built-in method](./0071-review-addons.md) | Proposed | — |
 | 0072 | [Backend language support via tree-sitter WASM grammars and query files](./0072-language-support-tree-sitter.md) | Proposed | — |
 | 0073 | [Auto-upgrade is opt-in and CLI-only](./0073-auto-upgrade-opt-in.md) | Accepted | — |

@@ -40,6 +40,8 @@ export const CLI_COMMAND_NAMES = [
   "receipts",
   "review-comments",
   "lens",
+  "setup",
+  "handoff",
   "guideline",
   "habit",
   "mode",

@@ -973,6 +973,47 @@ export async function addLensOverrule(
   return updated;
 }
 
+/**
+ * Lens definitions from a shared setup file (`prism setup apply`), merged by
+ * id. A lens the user already has with that id wins: it is listed in
+ * `conflicts` (unless it is identical) and left as it is. `dryRun` writes nothing.
+ */
+export async function addLensDefinitions(
+  incoming: readonly unknown[],
+  env: NodeJS.ProcessEnv = process.env,
+  options: { readonly dryRun?: boolean } = {},
+): Promise<{ readonly added: string[]; readonly conflicts: string[] }> {
+  const read = await readJson(lensDefinitionsPath(env), DefinitionsSchema, env);
+  const lenses = [...(read.value?.lenses ?? DEFAULT_LENSES)];
+  const added: string[] = [];
+  const conflicts: string[] = [];
+  const shape = (lens: LensDefinition) =>
+    JSON.stringify({
+      ...lens,
+      overrules: [],
+      updatedAt: undefined,
+      seededDefault: undefined,
+    });
+  for (const raw of incoming) {
+    const lens = LensDefinitionSchema.parse({
+      ...(raw as object),
+      seededDefault: false,
+      overrules: [],
+    });
+    const mine = lenses.find((row) => row.id === lens.id);
+    if (mine) {
+      if (shape(mine) !== shape(lens)) conflicts.push(lens.id);
+      continue;
+    }
+    lenses.push(lens);
+    added.push(lens.id);
+  }
+  if (added.length > 0 && !options.dryRun) {
+    await atomicWrite(lensDefinitionsPath(env), { lenses });
+  }
+  return { added, conflicts };
+}
+
 /** Misses kept per repository; the oldest go first. */
 const MISSES_MAX = 500;
 
