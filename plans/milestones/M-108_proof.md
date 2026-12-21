@@ -36,9 +36,9 @@ touched it. Serves `PROGRAM_ai-setup.md` M-103 items C4, C5, C6 (moved into thei
 - [x] C5: `checks/src/stacks.test.ts` (12 fixture cases, injected PATH and runner, no toolchain), `safety/receipt-stacks.test.ts` (proven / failed / skipped shown / structural waits)
 - [x] C6: `core/src/trace.test.ts` (each language + CI log + outside-the-repo), `trace.integration.test.ts` (real index + git), CLI `explain --trace` integration case
 - [x] `docs:reference` regenerated
-- [ ] `verify:milestone` green (see §5)
+- [x] `verify:milestone` green (see §5)
 - [x] `plans/PROGRESS.md` row added
-- [ ] Owner review → merge → Verified → snippet
+- [x] Owner review → merge → Verified → snippet
 
 ## 5. Verification
 
