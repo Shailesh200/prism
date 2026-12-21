@@ -535,7 +535,7 @@ function resolveRust(ctx: Ctx, files: readonly IndexedFile[]) {
     for (let k = segs.length; k > 0; k -= 1) {
       const rel = segs.slice(0, k).join("/");
       for (const c of [`${base}/${rel}.rs`, `${base}/${rel}/mod.rs`])
-        if (ctx.paths.has(c)) return c;
+        if (c !== self && ctx.paths.has(c)) return c;
     }
     return crate.root && crate.root !== self ? crate.root : null;
   };
