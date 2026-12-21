@@ -86,16 +86,24 @@ What this repository is: DNA, stack and landmarks
 prism overview --json | jq '.data.dna.frameworks'
 ```
 
-### `prism explain <path>`
+### `prism explain [path]`
 
-What a file or folder is for, and who owns it
+What a file or folder is for, or where a stack trace points
 
 | Argument | Meaning |
 |---|---|
-| `<path>` | File or folder to explain |
+| `[path]` | File or folder to explain |
+
+| Option | Meaning |
+|---|---|
+| `--trace <file>` | Map a stack trace or CI log (a file, or - for stdin) to files, symbols and recent commits |
 
 ```bash
 prism explain src/server
+```
+
+```bash
+pbpaste | prism explain --trace -
 ```
 
 ### `prism explore <target>`

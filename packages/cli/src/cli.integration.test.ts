@@ -1,5 +1,5 @@
 import { spawn } from "node:child_process";
-import { mkdir, mkdtemp, readFile, rm } from "node:fs/promises";
+import { mkdir, mkdtemp, readFile, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
@@ -297,6 +297,34 @@ describe("prism binary (M-028)", () => {
       ]);
       expect(result.code, command).toBe(2);
       expect(result.stderr).toContain("NOT_FOUND");
+    }
+  }, 60_000);
+
+  it("explain --trace maps a stack trace file to the repo (M-108 C6)", async () => {
+    const dir = await mkdtemp(join(tmpdir(), "prism-trace-"));
+    try {
+      const file = join(dir, "trace.txt");
+      await writeFile(
+        file,
+        "Error: boom\n    at render (/ci/app/src/features/dashboard/Dashboard.ts:1:1)\n    at node:internal/x:1:1\n",
+      );
+      const result = await runCli([
+        "explain",
+        "--trace",
+        file,
+        "--workspace",
+        fixture,
+        "--json",
+      ]);
+      expect(result.code, result.stderr).toBe(0);
+      const frames = JSON.parse(result.stdout).data.frames;
+      expect(frames.map((f: { inRepo: boolean }) => f.inRepo)).toEqual([
+        true,
+        false,
+      ]);
+      expect(frames[0].path).toBe("src/features/dashboard/Dashboard.ts");
+    } finally {
+      await rm(dir, { recursive: true, force: true });
     }
   }, 60_000);
 

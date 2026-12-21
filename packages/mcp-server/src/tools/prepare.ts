@@ -51,6 +51,12 @@ export const prepareChange = defineTool({
       .describe(
         "sessionId: ignore prior sends and resend full context (e.g. after host compaction).",
       ),
+    done: z
+      .array(z.string().min(1))
+      .optional()
+      .describe(
+        "Acceptance points: what must be true when the change is finished. guard_session asks for evidence of each.",
+      ),
   },
   async call({ workspace, workspaceRoot, env }, args) {
     const result = await workspace.prepareChange({
@@ -74,7 +80,7 @@ export const prepareChange = defineTool({
         ...(env ? { env } : {}),
       }).prep;
     }
-    await writeLastPrepareChange(workspaceRoot, value, env);
+    await writeLastPrepareChange(workspaceRoot, value, env, args.done);
     return { ok: true as const, value };
   },
   // Hosts with no prompt hook (Cursor agent, opencode) get here what the hook
@@ -105,7 +111,10 @@ export const prepareChange = defineTool({
       ...(tools.has("receipt")
         ? {
             finish:
-              "After editing, call receipt and report its verdict in one line.",
+              "After editing, call receipt and report its verdict in one line." +
+              (args.done?.length
+                ? " Then call guard_session with evidence for each acceptance point."
+                : ""),
           }
         : {}),
       ...(value as object),

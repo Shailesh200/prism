@@ -14,11 +14,14 @@ import {
   failureIsPreexisting,
   packageRootFor,
   resolveScopedPlan,
+  resolveStackChecks,
   runCheckSteps,
   verifyRunnerWithTimeout,
   type CheckStepResult,
   type ScopedPlan,
+  type StackGroup,
   type VerifyRunner,
+  type VerifyStep,
 } from "@repo-prism/checks";
 import type { PrismWorkspace } from "@repo-prism/core";
 import {
@@ -183,6 +186,10 @@ export type CheckPlan = {
   readonly sourcesWithoutTests: readonly string[];
   /** Checks that could prove the change, for the settled receipt (P11). */
   readonly proofCandidates: ProofCandidates | null;
+  /** Non-JS projects the change reaches, each with its scoped checks (C5). */
+  readonly stacks?: readonly StackGroup[];
+  /** JS packages without installed dependencies: their checks are not run. */
+  readonly missingDependencies?: boolean;
 };
 
 /**
@@ -236,6 +243,8 @@ export type VerdictInput = {
   readonly selectedTests: number;
   readonly sourcesWithoutTests: number;
   readonly missingDependencies: boolean;
+  /** Non-JS stack checks are queued (C5): wait for them, do not guess. */
+  readonly stackPending?: boolean;
 };
 
 /**
@@ -250,6 +259,9 @@ export function receiptVerdict(input: VerdictInput): {
     (c) => c.status === "failed" && c.cause !== "already-failing",
   );
   if (blocking) return { verdict: "failed" };
+  if (input.stackPending && input.checksState === "pending") {
+    return { verdict: "not_proven", reason: "still_running" };
+  }
   if (input.supportedChanged === 0 && input.unsupported > 0) {
     return { verdict: "not_proven", reason: "unsupported_language" };
   }
@@ -397,7 +409,12 @@ export async function buildStructuralReceipt(
     selectedTests.length > 0 &&
     packagesWithoutDependencies(root, [...changedPaths, ...selectedTests])
       .length > 0;
-  const runnable = files.length > 0 && !missingDependencies;
+  const stacks = resolveStackChecks(root, sessionPaths);
+  const stackTests = stacks.flatMap((g) => g.tests);
+  const stackRunnable = stacks.some(
+    (g) => g.steps.length > 0 || g.skipped.length > 0,
+  );
+  const runnable = (files.length > 0 && !missingDependencies) || stackRunnable;
   const checksState: ChangeReceipt["checksState"] =
     runnable && options.runChecks !== false ? "pending" : "skipped";
   const decided = receiptVerdict({
@@ -409,6 +426,7 @@ export async function buildStructuralReceipt(
     selectedTests: selectedTests.length,
     sourcesWithoutTests: sourcesWithoutTests.length,
     missingDependencies,
+    stackPending: stackRunnable,
   });
   const verdict = indexIncomplete ? "not_proven" : decided.verdict;
   const reason = indexIncomplete ? "still_running" : decided.reason;
@@ -428,7 +446,7 @@ export async function buildStructuralReceipt(
     },
     checks: [],
     testMode: files.length === 0 ? "none" : "skipped",
-    testFiles: selectedTests,
+    testFiles: [...selectedTests, ...stackTests],
     notProven: notProvenRows(sourcesWithoutTests, [], reason),
     unsupported,
     flags,
@@ -465,6 +483,8 @@ export async function buildStructuralReceipt(
             tests: selectedTests,
             sourcesWithoutTests,
             proofCandidates: candidates,
+            stacks,
+            missingDependencies,
           }
         : null,
   });
@@ -496,12 +516,20 @@ export async function completeReceipt(
   );
   const packageRun = await runPackageChecks(
     plan.root,
-    plan.files,
-    plan.tests,
+    plan.missingDependencies ? [] : plan.files,
+    plan.missingDependencies ? [] : plan.tests,
     run,
     now,
     deadline,
   );
+  const stackRun = await runStackChecks(
+    plan.root,
+    plan.stacks ?? [],
+    run,
+    now,
+    deadline,
+  );
+  packageRun.checks.push(...stackRun.checks);
   if (options.signal?.aborted) {
     return {
       ...receipt,
@@ -531,15 +559,22 @@ export async function completeReceipt(
       ...(failedCheck ? { cause: causes.get(check) ?? "unknown" } : {}),
     };
   });
+  const testMode: ChangeReceipt["testMode"] =
+    packageRun.testMode === "scoped" || stackRun.scoped
+      ? "scoped"
+      : packageRun.testMode === "none" && stackRun.ran
+        ? "full-script"
+        : packageRun.testMode;
   const { verdict, reason } = receiptVerdict({
     checks,
     checksState: "done",
-    testMode: packageRun.testMode,
+    testMode,
     supportedChanged: plan.files.length,
-    unsupported: receipt.unsupported.length,
+    unsupported: receipt.unsupported.filter((p) => !stackRun.proven.has(p))
+      .length,
     selectedTests: plan.tests.length,
     sourcesWithoutTests: plan.sourcesWithoutTests.length,
-    missingDependencies: false,
+    missingDependencies: plan.missingDependencies ?? false,
   });
   const testsRan = checks.some(
     (c) => isTestCheck(c.name) && c.status === "passed",
@@ -556,7 +591,7 @@ export async function completeReceipt(
     ...(reason ? { reason } : {}),
     checksState: "done" as const,
     checks,
-    testMode: packageRun.testMode,
+    testMode,
     notProven: notProvenRows(
       plan.sourcesWithoutTests,
       testsRan ? [] : plan.files,
@@ -828,7 +863,82 @@ async function runPackageChecks(
   return { checks, testMode };
 }
 
+/**
+ * Run each non-JS stack group in its own project folder (C5). A check that
+ * cannot run there is reported `skipped` with its reason, never dropped.
+ * Changed files whose project's test step passed count as proven.
+ */
+async function runStackChecks(
+  root: string,
+  groups: readonly StackGroup[],
+  run: VerifyRunner,
+  now: () => number,
+  deadline: number,
+): Promise<{
+  checks: PackageCheck[];
+  proven: Set<string>;
+  scoped: boolean;
+  ran: boolean;
+}> {
+  const checks: PackageCheck[] = [];
+  const proven = new Set<string>();
+  let scoped = false;
+  let ran = false;
+  for (const group of groups) {
+    const cwd = group.cwd ? join(root, group.cwd) : root;
+    const label = (name: string) =>
+      group.cwd ? `${group.cwd}: ${name}` : name;
+    const tests = group.tests.map((t) =>
+      group.cwd ? t.slice(group.cwd.length + 1) : t,
+    );
+    for (const skipped of group.skipped) {
+      checks.push({
+        pkg: group.cwd,
+        cwd,
+        tests,
+        step: skipped.name,
+        result: {
+          name: label(skipped.name),
+          status: "skipped",
+          detail: skipped.reason,
+          durationMs: 0,
+        },
+      });
+    }
+    const results =
+      now() < deadline
+        ? await runCheckSteps(cwd, group.steps, run, now)
+        : group.steps.map(
+            (step): CheckStepResult => ({
+              name: step.name,
+              status: "timeout",
+              detail: "not run: the receipt's total time limit was reached",
+              durationMs: 0,
+            }),
+          );
+    for (const [i, result] of results.entries()) {
+      const step = group.steps[i]!;
+      if (isTestCheck(step.name) && result.status === "passed") {
+        for (const file of group.files) proven.add(file);
+        ran = true;
+        if (group.testMode === "scoped") scoped = true;
+      }
+      checks.push({
+        pkg: group.cwd,
+        cwd,
+        tests,
+        step: step.name,
+        rerun: step,
+        result: { ...result, name: label(result.name) },
+      });
+    }
+  }
+  return { checks, proven, scoped, ran };
+}
+
 type PackageCheck = {
+  /** Stack checks (C5) re-run this exact step in the baseline copy. */
+  readonly rerun?: VerifyStep;
   readonly pkg: string;
   readonly cwd: string;
   /** Test files for this package, relative to `cwd`. */
@@ -857,7 +967,8 @@ async function classifyFailures(
   if (failed.length === 0) return causes;
   const byPkg = new Map<string, PackageCheck[]>();
   for (const check of failed) {
-    byPkg.set(check.pkg, [...(byPkg.get(check.pkg) ?? []), check]);
+    const key = `${check.pkg}\0${check.rerun ? "stack" : "js"}`;
+    byPkg.set(key, [...(byPkg.get(key) ?? []), check]);
   }
   const baseline = await withBaselineCopy(
     root,
@@ -867,6 +978,12 @@ async function classifyFailures(
       for (const group of byPkg.values()) {
         const { pkg, tests } = group[0]!;
         const cwd = pkg ? join(copyRoot, pkg) : copyRoot;
+        if (group[0]!.rerun) {
+          const steps = group.map((c) => c.rerun!);
+          const results = await runCheckSteps(cwd, steps, run, now);
+          group.forEach((check, i) => out.set(check, results[i]!));
+          continue;
+        }
         const existing = tests.filter((t) => existsSync(join(cwd, t)));
         const scoped = await resolveScopedPlan(cwd, existing);
         const names = new Set(group.map((c) => c.step));
@@ -902,8 +1019,9 @@ async function classifyFailures(
   return causes;
 }
 
+/** `test`, `pkg: test`, and stack test steps such as `test (pytest)`. */
 function isTestCheck(name: string): boolean {
-  return name === "test" || name.endsWith(": test");
+  return /(^|: )test( \(|$)/.test(name);
 }
 
 export {

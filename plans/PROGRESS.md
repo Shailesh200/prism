@@ -110,6 +110,7 @@
 | M-098 [Proof with Claude Code](./milestones/M-098_real-agent-proof.md) | `milestone/M-098-real-agent-proof` | Open (round 4) | ☐ | ☐ | A/B harness, B6 rounds 1–3, `docs/benchmarks/2.x.md`, release gate. Gate fails 1 (Claude small-task cost). Round 4: Sonnet 5.5 complex / Opus small re-tests, follow-up quality, full gate. Envelope calibration dropped |
 | M-099 [Delete Dispatch + dead UI](./milestones/M-099_delete-dispatch.md) | `milestone/M-099-delete-dispatch` | Done | ☐ | ☐ | `f45ccb7`: 901 files, ~203k lines deleted (Dispatch, hub, app-shell, playground, host-session, repository-map, IDE extensions, health/report tools) |
 | M-100 [Relaunch](./milestones/M-100_relaunch.md) | `milestone/M-100-relaunch` | Built, not deployed | ☐ | ☐ | Website rebuilt (v6, prismhq.in, SEO, `/benchmarks`, paginated `/changelog`), docs for 2.0. Marketplace listing and `/demo` dropped. README updated 17 Oct. Deploy after owner review 18 Oct |
+| M-108 [Proof after the change](./milestones/M-108_proof.md) | `milestone/M-108-proof` | In Review | ☐ | ☐ | C4 plan vs finish (`prepare_change {done}`, `guard_session {evidence}` → `plan`), C5 scoped proof for pytest/go/cargo/maven/gradle/dotnet/rspec/phpunit + static checks (skipped shown with reason), C6 `explore_code {trace}` / `prism explain --trace` / `traceToCode` |
 
 ## Legend
 
