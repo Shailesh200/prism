@@ -26,7 +26,7 @@ prepare/receipt rule through `prism install agents-md` plus a documented snippet
 | Claude marketplace | root `.claude-plugin/marketplace.json` → `packages/plugin` (committed `plugin.json` without version, `.mcp.json`, `hooks/hooks.json`, written by build-pack, checked by `pack.test.ts`) |
 | Pack manifests | `dist/pack`: `.claude-plugin/marketplace.json`, `.codex-plugin/plugin.json`, `gemini-extension.json` |
 | CLI surfaces | usage, `HOST_NAMES`, `RECEIPT_HOSTS` (all but Claude), `program.ts` usage client, `start` message, `commands.ts` |
-| Docs / site | `docs/start/install.mdx` (table + tier 3), READMEs, `AGENTS.md`, `apps/website` (`agents.ts`, monogram logos, per-host snippets, benchmarks note) |
+| Docs / site | `docs/start/install.mdx`, new `docs/reference/agents.md` (host table + tier 3 snippets), READMEs, `AGENTS.md`, `apps/website` (`agents.ts`, monogram logos, per-host snippets, benchmarks note) |
 
 ### Config paths and the docs they were checked against (2026-12-20/21)
 
@@ -47,7 +47,7 @@ prepare/receipt rule through `prism install agents-md` plus a documented snippet
 | Zed | 2 | `context_servers` in `~/.config/zed/settings.json`, `~/.config/zed/AGENTS.md` | zed.dev/docs/ai/mcp, /docs/ai/instructions, /docs/configuring-zed |
 | Kilo Code | 2 | `mcp` in `~/.config/kilo/kilo.jsonc` | kilo.ai/docs/automate/mcp/using-in-kilo-code, /customize/agents-md |
 | Goose | 2 | `extensions` in `~/.config/goose/config.yaml`, `.goosehints` | goose-docs.ai/docs/guides/config-files, /context-engineering/using-goosehints |
-| Jules, Junie, Aider, Devin, Kimi, Grok, Hermes, Pi, OpenClaw, Qoder, Antigravity, CodeBuddy | 3 | `prism install agents-md` | docs page `docs/start/install.mdx#other-agents` |
+| Jules, Junie, Aider, Devin, Kimi, Grok, Hermes, Pi, OpenClaw, Qoder, Antigravity, CodeBuddy | 3 | `prism install agents-md` | docs page `docs/reference/agents.md` (Other agents) |
 
 ## 3. Out of scope
 
@@ -63,7 +63,7 @@ prepare/receipt rule through `prism install agents-md` plus a documented snippet
 - [x] JSONC writer tested (`jsonc.test.ts`); Goose refusals tested; Cursor hook output shape tested (`hooks.test.ts`)
 - [x] Claude marketplace validated (`claude plugin validate .`) and installed from the repo in a scratch `CLAUDE_CONFIG_DIR` (4 skills, 5 hooks, 1 MCP server)
 - [x] `plans/PROGRESS.md` row updated
-- [ ] `verify:milestone` green (see §5)
+- [x] `verify:milestone` green (see §5). First run: indexer failed with `better-sqlite3` bindings missing in the worktree (native module not built by `bun install`); copied the main checkout's build, indexer 28/28, full pipeline green on rerun
 - [ ] Manual smoke run in each tier-1 host
 - [ ] Owner review → commit → merge → Verified → snippet
 
