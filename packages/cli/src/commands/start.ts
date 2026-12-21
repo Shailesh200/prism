@@ -172,9 +172,13 @@ export const startCommand: CommandHandler = async (context) => {
   let installed: readonly string[] = [];
   if (hosts.length === 0) {
     lines.push(
-      `No coding agent found (${INSTALL_HOSTS.filter((host) => host !== "agents-md")
+      `No coding agent found (${INSTALL_HOSTS.filter(
+        (host) => host !== "agents-md",
+      )
         .map((host) => HOST_NAMES[host])
-        .join(", ")}). Indexing anyway; run \`prism install <client>\` once one is set up.`,
+        .join(
+          ", ",
+        )}). Indexing anyway; run \`prism install <client>\` once one is set up.`,
     );
   } else {
     const layout = defaultLayout();

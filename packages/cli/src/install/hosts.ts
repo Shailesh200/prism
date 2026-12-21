@@ -464,12 +464,20 @@ export function removeHooksJson(path: string): boolean {
  * Cursor's settings UI, so the rule stays per repo.
  */
 function cursor(target: InstallTarget): HostResult {
-  const mcpPath = scoped(target, join(".cursor", "mcp.json"), join(".cursor", "mcp.json"));
+  const mcpPath = scoped(
+    target,
+    join(".cursor", "mcp.json"),
+    join(".cursor", "mcp.json"),
+  );
   setJsonKey(mcpPath, ["mcpServers", "prism"], mcpEntry(target));
   const files: InstallFile[] = [
     { kind: "json-key", path: mcpPath, key: ["mcpServers", "prism"] },
     writeHooksJson(
-      scoped(target, join(".cursor", "hooks.json"), join(".cursor", "hooks.json")),
+      scoped(
+        target,
+        join(".cursor", "hooks.json"),
+        join(".cursor", "hooks.json"),
+      ),
       {
         sessionStart: [
           {
@@ -480,7 +488,10 @@ function cursor(target: InstallTarget): HostResult {
       },
       { version: 1 },
     ),
-    ...copySkills(target, scoped(target, join(".agents", "skills"), join(".agents", "skills"))),
+    ...copySkills(
+      target,
+      scoped(target, join(".agents", "skills"), join(".agents", "skills")),
+    ),
     ...copyCommands(
       target,
       scoped(target, join(".cursor", "commands"), join(".cursor", "commands")),
@@ -523,7 +534,11 @@ function codexHookEntries(target: InstallTarget) {
  * trusted projects, and hooks run once trusted in `/hooks`.
  */
 function codex(target: InstallTarget): HostResult {
-  const config = scoped(target, join(".codex", "config.toml"), join(".codex", "config.toml"));
+  const config = scoped(
+    target,
+    join(".codex", "config.toml"),
+    join(".codex", "config.toml"),
+  );
   const toml = [
     "[mcp_servers.prism]",
     `command = ${JSON.stringify(target.node)}`,
@@ -541,10 +556,17 @@ function codex(target: InstallTarget): HostResult {
       { kind: "block", path: config, marker: "toml" },
       { kind: "block", path: agents, marker: "md" },
       writeHooksJson(
-        scoped(target, join(".codex", "hooks.json"), join(".codex", "hooks.json")),
+        scoped(
+          target,
+          join(".codex", "hooks.json"),
+          join(".codex", "hooks.json"),
+        ),
         codexHookEntries(target),
       ),
-      ...copySkills(target, scoped(target, join(".agents", "skills"), join(".agents", "skills"))),
+      ...copySkills(
+        target,
+        scoped(target, join(".agents", "skills"), join(".agents", "skills")),
+      ),
     ],
     notes: [
       `Codex: open \`/hooks\` once and trust Prism's hooks${target.scope === "project" ? "; project .codex/ loads only in a trusted project" : ""}.`,
@@ -667,9 +689,12 @@ function ruleFile(path: string, frontmatter = ""): InstallFile {
 }
 
 /** `%APPDATA%\<windows>` on Windows, else `~/.config/<unix>`. */
-function configDir(target: InstallTarget, unix: string, windows: string) {
+function appConfigDir(target: InstallTarget, unix: string, windows: string) {
   return process.platform === "win32"
-    ? join(process.env.APPDATA ?? join(target.home, "AppData", "Roaming"), windows)
+    ? join(
+        process.env.APPDATA ?? join(target.home, "AppData", "Roaming"),
+        windows,
+      )
     : join(target.home, ".config", unix);
 }
 
@@ -678,9 +703,9 @@ function stdio(target: InstallTarget, extra: Record<string, unknown> = {}) {
   return { ...extra, ...mcpEntry(target) };
 }
 
-const project = (target: InstallTarget, ...parts: string[]) =>
+const inRoot = (target: InstallTarget, ...parts: string[]) =>
   join(target.root, ...parts);
-const home = (target: InstallTarget, ...parts: string[]) =>
+const inHome = (target: InstallTarget, ...parts: string[]) =>
   join(target.home, ...parts);
 const isUser = (target: InstallTarget) => target.scope === "user";
 
@@ -689,11 +714,17 @@ function gemini(target: InstallTarget): HostResult {
   return {
     files: [
       mcpKey(
-        isUser(target) ? home(target, ".gemini", "settings.json") : project(target, ".gemini", "settings.json"),
+        isUser(target)
+          ? inHome(target, ".gemini", "settings.json")
+          : inRoot(target, ".gemini", "settings.json"),
         ["mcpServers", "prism"],
         stdio(target),
       ),
-      ruleBlock(isUser(target) ? home(target, ".gemini", "GEMINI.md") : project(target, "GEMINI.md")),
+      ruleBlock(
+        isUser(target)
+          ? inHome(target, ".gemini", "GEMINI.md")
+          : inRoot(target, "GEMINI.md"),
+      ),
     ],
     notes: [],
   };
@@ -704,11 +735,17 @@ function qwen(target: InstallTarget): HostResult {
   return {
     files: [
       mcpKey(
-        isUser(target) ? home(target, ".qwen", "settings.json") : project(target, ".qwen", "settings.json"),
+        isUser(target)
+          ? inHome(target, ".qwen", "settings.json")
+          : inRoot(target, ".qwen", "settings.json"),
         ["mcpServers", "prism"],
         stdio(target),
       ),
-      ruleBlock(isUser(target) ? home(target, ".qwen", "QWEN.md") : project(target, "QWEN.md")),
+      ruleBlock(
+        isUser(target)
+          ? inHome(target, ".qwen", "QWEN.md")
+          : inRoot(target, "QWEN.md"),
+      ),
     ],
     notes: [],
   };
@@ -723,13 +760,18 @@ function windsurf(target: InstallTarget): HostResult {
   return {
     files: [
       mcpKey(
-        isUser(target) ? join(configDir(target, "devin", "devin"), "mcp_config.json") : project(target, ".devin", "mcp_config.json"),
+        isUser(target)
+          ? join(appConfigDir(target, "devin", "devin"), "mcp_config.json")
+          : inRoot(target, ".devin", "mcp_config.json"),
         ["mcpServers", "prism"],
         stdio(target),
       ),
       isUser(target)
-        ? ruleBlock(home(target, ".devin", "global_rules.md"))
-        : ruleFile(project(target, ".devin", "rules", "prism.md"), "trigger: always_on"),
+        ? ruleBlock(inHome(target, ".devin", "global_rules.md"))
+        : ruleFile(
+            inRoot(target, ".devin", "rules", "prism.md"),
+            "trigger: always_on",
+          ),
     ],
     notes: [],
   };
@@ -737,10 +779,16 @@ function windsurf(target: InstallTarget): HostResult {
 
 /** Kiro (kiro.dev/docs/mcp/configuration, kiro.dev/docs/steering). */
 function kiro(target: InstallTarget): HostResult {
-  const base = isUser(target) ? home(target, ".kiro") : project(target, ".kiro");
+  const base = isUser(target)
+    ? inHome(target, ".kiro")
+    : inRoot(target, ".kiro");
   return {
     files: [
-      mcpKey(join(base, "settings", "mcp.json"), ["mcpServers", "prism"], stdio(target)),
+      mcpKey(
+        join(base, "settings", "mcp.json"),
+        ["mcpServers", "prism"],
+        stdio(target),
+      ),
       ruleFile(join(base, "steering", "prism.md"), "inclusion: always"),
     ],
     notes: [],
@@ -756,11 +804,17 @@ function copilot(target: InstallTarget): HostResult {
   return {
     files: [
       mcpKey(
-        isUser(target) ? home(target, ".copilot", "mcp-config.json") : project(target, ".github", "mcp.json"),
+        isUser(target)
+          ? inHome(target, ".copilot", "mcp-config.json")
+          : inRoot(target, ".github", "mcp.json"),
         ["mcpServers", "prism"],
         stdio(target, { type: "local", tools: ["*"] }),
       ),
-      ruleBlock(isUser(target) ? home(target, ".copilot", "copilot-instructions.md") : project(target, ".github", "copilot-instructions.md")),
+      ruleBlock(
+        isUser(target)
+          ? inHome(target, ".copilot", "copilot-instructions.md")
+          : inRoot(target, ".github", "copilot-instructions.md"),
+      ),
     ],
     notes: [],
   };
@@ -781,8 +835,12 @@ function vscode(target: InstallTarget): HostResult {
     };
   return {
     files: [
-      mcpKey(project(target, ".vscode", "mcp.json"), ["servers", "prism"], stdio(target, { type: "stdio" })),
-      ruleBlock(project(target, ".github", "copilot-instructions.md")),
+      mcpKey(
+        inRoot(target, ".vscode", "mcp.json"),
+        ["servers", "prism"],
+        stdio(target, { type: "stdio" }),
+      ),
+      ruleBlock(inRoot(target, ".github", "copilot-instructions.md")),
     ],
     notes: [],
   };
@@ -795,15 +853,19 @@ function vscode(target: InstallTarget): HostResult {
 function cline(target: InstallTarget): HostResult {
   if (!isUser(target))
     return {
-      files: [ruleFile(project(target, ".cline", "rules", "prism.md"))],
+      files: [ruleFile(inRoot(target, ".cline", "rules", "prism.md"))],
       notes: [
         "Cline has no per-project MCP file: run `prism install cline` once for the MCP server.",
       ],
     };
   return {
     files: [
-      mcpKey(home(target, ".cline", "data", "settings", "cline_mcp_settings.json"), ["mcpServers", "prism"], stdio(target)),
-      ruleFile(home(target, ".cline", "rules", "prism.md")),
+      mcpKey(
+        inHome(target, ".cline", "data", "settings", "cline_mcp_settings.json"),
+        ["mcpServers", "prism"],
+        stdio(target),
+      ),
+      ruleFile(inHome(target, ".cline", "rules", "prism.md")),
     ],
     notes: [
       "Cline in VS Code: add the same server in the Cline panel (MCP Servers, Configure); this install wrote the Cline CLI's file.",
@@ -816,13 +878,23 @@ function amp(target: InstallTarget): HostResult {
   return {
     files: [
       mcpKey(
-        isUser(target) ? home(target, ".config", "amp", "settings.json") : project(target, ".amp", "settings.json"),
+        isUser(target)
+          ? inHome(target, ".config", "amp", "settings.json")
+          : inRoot(target, ".amp", "settings.json"),
         ["amp.mcpServers", "prism"],
         stdio(target),
       ),
-      ruleBlock(isUser(target) ? home(target, ".config", "amp", "AGENTS.md") : project(target, "AGENTS.md")),
+      ruleBlock(
+        isUser(target)
+          ? inHome(target, ".config", "amp", "AGENTS.md")
+          : inRoot(target, "AGENTS.md"),
+      ),
     ],
-    notes: isUser(target) ? [] : ["Amp: approve the workspace server once with `amp mcp approve prism`."],
+    notes: isUser(target)
+      ? []
+      : [
+          "Amp: approve the workspace server once with `amp mcp approve prism`.",
+        ],
   };
 }
 
@@ -831,11 +903,17 @@ function droid(target: InstallTarget): HostResult {
   return {
     files: [
       mcpKey(
-        isUser(target) ? home(target, ".factory", "mcp.json") : project(target, ".factory", "mcp.json"),
+        isUser(target)
+          ? inHome(target, ".factory", "mcp.json")
+          : inRoot(target, ".factory", "mcp.json"),
         ["mcpServers", "prism"],
         stdio(target, { type: "stdio" }),
       ),
-      ruleBlock(isUser(target) ? home(target, ".factory", "AGENTS.md") : project(target, "AGENTS.md")),
+      ruleBlock(
+        isUser(target)
+          ? inHome(target, ".factory", "AGENTS.md")
+          : inRoot(target, "AGENTS.md"),
+      ),
     ],
     notes: [],
   };
@@ -843,16 +921,20 @@ function droid(target: InstallTarget): HostResult {
 
 /** Zed (zed.dev/docs/ai/mcp `context_servers`, zed.dev/docs/ai/instructions). Settings are JSONC. */
 function zed(target: InstallTarget): HostResult {
-  const user = configDir(target, "zed", "Zed");
+  const user = appConfigDir(target, "zed", "Zed");
   return {
     files: [
       mcpKey(
-        isUser(target) ? join(user, "settings.json") : project(target, ".zed", "settings.json"),
+        isUser(target)
+          ? join(user, "settings.json")
+          : inRoot(target, ".zed", "settings.json"),
         ["context_servers", "prism"],
         stdio(target),
         true,
       ),
-      ruleBlock(isUser(target) ? join(user, "AGENTS.md") : project(target, "AGENTS.md")),
+      ruleBlock(
+        isUser(target) ? join(user, "AGENTS.md") : inRoot(target, "AGENTS.md"),
+      ),
     ],
     notes: [],
   };
@@ -860,7 +942,10 @@ function zed(target: InstallTarget): HostResult {
 
 /** The first of `names` in `dir` that exists, else the first. */
 function existing(dir: string, names: readonly string[]): string {
-  return join(dir, names.find((name) => existsSync(join(dir, name))) ?? names[0]!);
+  return join(
+    dir,
+    names.find((name) => existsSync(join(dir, name))) ?? names[0]!,
+  );
 }
 
 /**
@@ -871,7 +956,7 @@ function existing(dir: string, names: readonly string[]): string {
 function kilo(target: InstallTarget): HostResult {
   const names = ["kilo.jsonc", "kilo.json"];
   const config = isUser(target)
-    ? existing(home(target, ".config", "kilo"), names)
+    ? existing(inHome(target, ".config", "kilo"), names)
     : existing(target.root, names);
   return {
     files: [
@@ -886,10 +971,12 @@ function kilo(target: InstallTarget): HostResult {
         },
         true,
       ),
-      ...(isUser(target) ? [] : [ruleBlock(project(target, "AGENTS.md"))]),
+      ...(isUser(target) ? [] : [ruleBlock(inRoot(target, "AGENTS.md"))]),
     ],
     notes: isUser(target)
-      ? ["Kilo: the prepare/receipt rule is per repo: run `prism install kilo --project` in each repo that should have it."]
+      ? [
+          "Kilo: the prepare/receipt rule is per repo: run `prism install kilo --project` in each repo that should have it.",
+        ]
       : [],
   };
 }
@@ -900,20 +987,32 @@ function kilo(target: InstallTarget): HostResult {
  * YAML and comments stay as they are. Goose has no project config file.
  */
 function goose(target: InstallTarget): HostResult {
-  const config = process.platform === "win32"
-    ? join(configDir(target, "goose", join("Block", "goose", "config")), "config.yaml")
-    : home(target, ".config", "goose", "config.yaml");
+  const config =
+    process.platform === "win32"
+      ? join(
+          appConfigDir(target, "goose", join("Block", "goose", "config")),
+          "config.yaml",
+        )
+      : inHome(target, ".config", "goose", "config.yaml");
   const files: InstallFile[] = [];
   if (isUser(target)) {
     writeYamlExtension(config, gooseExtension(target));
     files.push({ kind: "block", path: config, marker: "yaml" });
   }
   files.push(
-    ruleBlock(isUser(target) ? home(target, ".config", "goose", ".goosehints") : project(target, "AGENTS.md")),
+    ruleBlock(
+      isUser(target)
+        ? inHome(target, ".config", "goose", ".goosehints")
+        : inRoot(target, "AGENTS.md"),
+    ),
   );
   return {
     files,
-    notes: isUser(target) ? [] : ["Goose has no per-project MCP file: run `prism install goose` once for the extension."],
+    notes: isUser(target)
+      ? []
+      : [
+          "Goose has no per-project MCP file: run `prism install goose` once for the extension.",
+        ],
   };
 }
 
@@ -1036,7 +1135,7 @@ export function installHost(target: InstallTarget): HostResult {
       return goose(target);
     case "agents-md":
       return {
-        files: [ruleBlock(project(target, "AGENTS.md"))],
+        files: [ruleBlock(inRoot(target, "AGENTS.md"))],
         notes: [
           "AGENTS.md: the prepare/receipt rule is in this repo. Add the Prism MCP server to your agent by hand: https://www.prismhq.in/docs/start/install lists the snippet per host.",
         ],

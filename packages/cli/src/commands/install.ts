@@ -190,7 +190,8 @@ export function layoutLabel(layout: SourceLayout): string {
 
 function hostsFrom(arg: string | undefined): InstallHost[] | undefined {
   // `all` is every agent; the AGENTS.md block is asked for by name.
-  if (arg === "all") return INSTALL_HOSTS.filter((host) => host !== "agents-md");
+  if (arg === "all")
+    return INSTALL_HOSTS.filter((host) => host !== "agents-md");
   return INSTALL_HOSTS.includes(arg as InstallHost)
     ? [arg as InstallHost]
     : undefined;

@@ -76,7 +76,11 @@ function foreign(file: InstallFile, host: InstallHost): string | undefined {
       return `${JSON.stringify(
         host === "cursor"
           ? { version: 1, hooks: { stop: [{ command: "mine" }] } }
-          : { hooks: { Stop: [{ hooks: [{ type: "command", command: "mine" }] }] } },
+          : {
+              hooks: {
+                Stop: [{ hooks: [{ type: "command", command: "mine" }] }],
+              },
+            },
         null,
         2,
       )}\n`;
@@ -131,7 +135,8 @@ describe("install matrix (M-107)", () => {
 
         const snapshot = () =>
           [...allFiles(t.home), ...allFiles(t.root)].map(
-            (path) => `${path}:${statSync(path).ino}:${readFileSync(path, "utf8")}`,
+            (path) =>
+              `${path}:${statSync(path).ino}:${readFileSync(path, "utf8")}`,
           );
         const before = snapshot();
         installHost(t);
@@ -163,8 +168,8 @@ describe("install matrix (M-107)", () => {
         .prism.args,
     ).toEqual(["/opt/prism/bin.js"]);
     expect(
-      read(join(user("copilot").home, ".copilot", "mcp-config.json"))
-        .mcpServers.prism,
+      read(join(user("copilot").home, ".copilot", "mcp-config.json")).mcpServers
+        .prism,
     ).toMatchObject({ type: "local", tools: ["*"], command: "/usr/bin/node" });
     expect(
       read(join(user("amp").home, ".config", "amp", "settings.json"))[
@@ -185,7 +190,10 @@ describe("install matrix (M-107)", () => {
     if (process.platform !== "win32")
       expect(
         readJsoncKey(
-          readFileSync(join(zed.home, ".config", "zed", "settings.json"), "utf8"),
+          readFileSync(
+            join(zed.home, ".config", "zed", "settings.json"),
+            "utf8",
+          ),
           ["context_servers", "prism", "args"],
         ),
       ).toEqual(["/opt/prism/bin.js"]);
@@ -220,7 +228,9 @@ describe("install matrix (M-107)", () => {
     const path = join(dir, "config.yaml");
     put(path, "extensions:\n    other:\n        cmd: x\n");
     writeYamlExtension(path, gooseExtension({ node: "n", bin: "b" }));
-    expect(readFileSync(path, "utf8")).toContain("\n    prism:\n      name: prism");
+    expect(readFileSync(path, "utf8")).toContain(
+      "\n    prism:\n      name: prism",
+    );
     put(path, "extensions: {}\n");
     expect(() =>
       writeYamlExtension(path, gooseExtension({ node: "n", bin: "b" })),
@@ -229,7 +239,9 @@ describe("install matrix (M-107)", () => {
     expect(() =>
       writeYamlExtension(path, gooseExtension({ node: "n", bin: "b" })),
     ).toThrow(/already has a `prism` extension/);
-    expect(readFileSync(path, "utf8")).toBe("extensions:\n  prism:\n    cmd: mine\n");
+    expect(readFileSync(path, "utf8")).toBe(
+      "extensions:\n  prism:\n    cmd: mine\n",
+    );
   });
 
   it("detects every agent by its config folder, and never the AGENTS.md target", () => {

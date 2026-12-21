@@ -155,7 +155,9 @@ export function setJsoncText(
   let depth = 1;
   for (const [index, part] of key.entries()) {
     if (node.kind !== "object")
-      throw new Error(`${path}: ${key.slice(0, index).join(".")} is not an object`);
+      throw new Error(
+        `${path}: ${key.slice(0, index).join(".")} is not an object`,
+      );
     const member: Member | undefined = node.members.find((m) => m.key === part);
     const rest = key.slice(index + 1);
     if (!member) {

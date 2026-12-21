@@ -137,8 +137,11 @@ export function claudeManifest(def: PluginDefinition): Record<string, unknown> {
 export function claudeRepoManifest(
   def: PluginDefinition,
 ): Record<string, unknown> {
-  const { version: _version, commands: _commands, ...rest } =
-    claudeManifest(def);
+  const {
+    version: _version,
+    commands: _commands,
+    ...rest
+  } = claudeManifest(def);
   return rest;
 }
 
