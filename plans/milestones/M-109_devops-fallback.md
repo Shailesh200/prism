@@ -35,13 +35,15 @@ Prism answers about the files around the TypeScript: single-file components, sty
 
 - [x] Each In scope item done and covered by a test (`m109-plugins.test.ts`, `soft-impact-devops.test.ts`, `devops-fallback.integration.test.ts`, `start.test.ts`, `language-support.test.ts`)
 - [x] Integration: a script run by a workflow names the workflow in `blast_radius`; a Terraform module names its caller
-- [ ] `verify:milestone` green (see §5)
+- [x] `verify:milestone` green (see §5)
 - [x] `plans/PROGRESS.md` row updated
 - [ ] Owner review → commit → merge → Verified → snippet
 
 ## 5. Verification
 
 `bun run verify && bun run scripts/check-test-layers.mjs && bun run test:integration && bun run docs:reference && bun run docs:check && bun run docs:build && bun run scripts/check-plan-progress.mjs && bun run scripts/check-publish-exports.mjs && bun run scripts/check-mcp-start.mjs`. Fixture: `packages/intelligence/fixtures/m109-devops`.
+
+Run 2026-12-21: format, build, lint, typecheck green; unit tests 1,449 passed (analyzer 32, shared 410, intelligence 215, core 109, cli 229, mcp-server 143, plugin 59, indexer 28, impact 65, daemon 31, checks 44, website 56, test-support 18, graph-engine 9, navigation 5); integration analyzer 1, shared 4, indexer 8, core 107, mcp-server 75, cli 145. The chained `test:integration` run was SIGTERMed (exit 143, no failing test) while other worktrees ran suites; core, mcp-server and cli were rerun alone and passed. `plugin` hooks timing test ("daemon busy … inside 1 s") failed once under load and passed alone. docs:reference/check/build, plan-progress, publish-exports, mcp-start ok.
 
 ## 6. Risks
 
