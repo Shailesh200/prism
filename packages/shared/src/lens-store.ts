@@ -928,7 +928,7 @@ export async function addLensOverrule(
       {
         check: check.data,
         fingerprint,
-        note: note.slice(0, 500),
+        note,
         at: new Date().toISOString(),
       },
     ].slice(-200),

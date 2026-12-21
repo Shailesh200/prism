@@ -22,6 +22,8 @@ A step is `source: action`, with an optional filter after `|`. github, linear, n
 
 `--output` is standup, summary, checklist, table or free. `--template` is an optional layout.
 
+A habit has no length limit: names, steps and templates can be as long as you need, and newlines and `|` are escaped in the file. The `habits` tool adds a warning (and still runs the habit) when a habit's text is over about 4,000 characters, because the whole habit goes into your agent's context every time it runs.
+
 ```bash
 prism habit list
 prism habit show "start my day"

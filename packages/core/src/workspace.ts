@@ -104,6 +104,7 @@ import {
   type GraphQuery,
 } from "@repo-prism/shared";
 import { execFileSync } from "node:child_process";
+import { createHash } from "node:crypto";
 import { existsSync, readFileSync } from "node:fs";
 import { mkdir, readFile, writeFile } from "node:fs/promises";
 import { dirname, join as joinPath } from "node:path";
@@ -268,6 +269,12 @@ export type PrismWorkspace = {
   prepareChange(input: {
     readonly task: string;
     readonly budget?: number;
+    /**
+     * Answer from the last snapshot whose graphs are already built (marked
+     * `indexStale`) instead of building them for a newer one. The prompt hook
+     * uses this so it never waits on a post-reindex graph build (M-101).
+     */
+    readonly allowStale?: boolean;
   }): Promise<Result<PrepareChange, PrismError>>;
   /** Queueable findings from the last index (M-071 L1). */
   listFindings(): Result<{ findings: readonly FindingRef[] }, PrismError>;
@@ -519,6 +526,27 @@ function importedPackageRoots(snapshot: IndexSnapshot): Set<string> {
 }
 
 /** Entry points per snapshot identity (plan §4.4); recomputed on re-index. */
+/** Files stack detection reads: manifests, lockfiles and tool configs. */
+const MANIFEST_RE =
+  /(^|\/)([^/]+\.(json|jsonc|toml|mod|xml|gradle|kts|ya?ml|cfg|lock|txt)|Dockerfile|Gemfile|Podfile)$/;
+const manifestKeys = new WeakMap<IndexSnapshot, string>();
+
+/**
+ * Hash of the snapshot's manifest files (M-101): stack facts change with a
+ * manifest, not with every reindex, so `getDna` reruns only when this does.
+ */
+export function manifestKey(snapshot: IndexSnapshot): string {
+  const hit = manifestKeys.get(snapshot);
+  if (hit !== undefined) return hit;
+  const hash = createHash("sha256");
+  for (const file of snapshot.files)
+    if (MANIFEST_RE.test(file.path))
+      hash.update(`${file.path}\0${file.contentHash ?? ""}\n`);
+  const key = hash.digest("hex");
+  manifestKeys.set(snapshot, key);
+  return key;
+}
+
 const entryPointsCache = new WeakMap<IndexSnapshot, EntryPoints>();
 
 function entryPointsFor(snapshot: IndexSnapshot): EntryPoints {
@@ -755,9 +783,11 @@ export function createWorkspace(options: {
     return index ? { coChange: (path) => index.partners(path) } : {};
   };
   let frameworksCache: {
-    at: string | null;
+    at: string;
     value: readonly string[];
   } | null = null;
+  /** The last snapshot Prepare built its graphs for (`allowStale`). */
+  let warmSnapshot: IndexSnapshot | null = null;
   const softImpactCache: {
     key: string | null;
     value: ReturnType<typeof buildSoftImpactIndex> | null;
@@ -1433,9 +1463,11 @@ export function createWorkspace(options: {
           ),
         );
       }
-      const languageRefusal = languageGate(
-        lastSnapshot.files.map((f) => f.path),
-      );
+      const current = lastSnapshot;
+      const snapshot =
+        input.allowStale && warmSnapshot ? warmSnapshot : current;
+      const stale = snapshot !== current;
+      const languageRefusal = languageGate(snapshot.files.map((f) => f.path));
       if (languageRefusal) return err(languageRefusal);
       const task = input.task.trim();
       if (!task) {
@@ -1446,40 +1478,41 @@ export function createWorkspace(options: {
           ),
         );
       }
-      const git = gitSignalsFor(lastSnapshot);
+      const git = gitSignalsFor(snapshot);
       if (git && gitFilesCache?.from !== git) {
         gitFilesCache = { from: git, files: [...git.signals.values()] };
       }
       const gitFiles = git ? gitFilesCache?.files : undefined;
-      // Stack detection walks the tree; a manifest edit reindexes, which
-      // changes `lastIndexedAt` and so refreshes this.
-      if (!frameworksCache || frameworksCache.at !== lastIndexedAt) {
+      // Stack detection walks the tree: rerun it only when a manifest changed.
+      const manifests = manifestKey(snapshot);
+      if (!frameworksCache || frameworksCache.at !== manifests) {
         const dna = await this.getDna();
         frameworksCache = {
-          at: lastIndexedAt,
+          at: manifests,
           value: dna.ok ? dna.value.frameworks : [],
         };
       }
       const frameworks = frameworksCache.value;
-      const memories = await loadWorkspaceMemories(lastSnapshot.rootPath);
+      const memories = await loadWorkspaceMemories(snapshot.rootPath);
       const prepared = buildPrepareChange({
-        snapshot: lastSnapshot,
+        snapshot,
         task,
         ...(input.budget !== undefined ? { budget: input.budget } : {}),
         ...(gitFiles && gitFiles.length > 0 ? { gitFiles } : {}),
-        ...coChangeFor(lastSnapshot),
+        ...coChangeFor(snapshot),
         ...(frameworks.length > 0 ? { frameworks } : {}),
         ...(memories.length > 0 ? { memories } : {}),
-        ...(watchStatus !== "fresh" ? { indexStale: true } : {}),
-        testRuns: packTestRuns(lastSnapshot),
+        ...(stale || watchStatus !== "fresh" ? { indexStale: true } : {}),
+        testRuns: packTestRuns(snapshot),
         ...(() => {
-          const scores = feedbackScores(lastSnapshot.rootPath, task);
+          const scores = feedbackScores(snapshot.rootPath, task);
           if (scores.size === 0) return {};
           return {
             feedback: (path: string) => scores.get(path) ?? 0,
           };
         })(),
       });
+      if (!stale) warmSnapshot = snapshot;
       return ok(prepared);
     },
     listFindings() {

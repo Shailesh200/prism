@@ -82,4 +82,27 @@ describe("habits tool", () => {
       output: { format: "summary" },
     });
   });
+
+  it("warns, never refuses, when a habit's text is over HABIT_WARN_CHARS", async () => {
+    await addHabit({
+      name: "long one",
+      steps: [{ source: "github", action: "x".repeat(4100) }],
+      output: { format: "summary" },
+    });
+    await addHabit({
+      name: "short one",
+      steps: [{ source: "github", action: "list my open PRs" }],
+      output: { format: "summary" },
+    });
+    const long = await habits.call(context, { name: "long one" });
+    expect(long.ok && (long.value as { warning?: string }).warning).toMatch(
+      /over 4000/,
+    );
+    expect(
+      long.ok && (long.value as { steps: { action: string }[] }).steps[0]
+        ?.action,
+    ).toHaveLength(4100);
+    const short = await habits.call(context, { name: "short one" });
+    expect(short.ok && "warning" in (short.value as object)).toBe(false);
+  });
 });

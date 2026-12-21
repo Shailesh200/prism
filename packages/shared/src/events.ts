@@ -111,3 +111,32 @@ export function recordEvent(
     };
   }
 }
+
+/**
+ * `PRISM_TRACE=1`: one stderr line per timed daemon step (M-101), e.g.
+ * `prism-trace: /v1/prompt 42ms`. Returns the elapsed milliseconds.
+ */
+export function trace(
+  label: string,
+  startedAt: number,
+  env: NodeJS.ProcessEnv = process.env,
+): number {
+  const ms = Math.round(performance.now() - startedAt);
+  if (env.PRISM_TRACE === "1")
+    process.stderr.write(`prism-trace: ${label} ${ms}ms\n`);
+  return ms;
+}
+
+/** Time `work` under `label` (see {@link trace}). */
+export async function traced<T>(
+  label: string,
+  work: () => Promise<T> | T,
+  env: NodeJS.ProcessEnv = process.env,
+): Promise<T> {
+  const startedAt = performance.now();
+  try {
+    return await work();
+  } finally {
+    trace(label, startedAt, env);
+  }
+}

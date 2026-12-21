@@ -113,7 +113,7 @@ export const LensDefinitionSchema = z.object({
         check: LensCheckIdSchema,
         /** `path:<sha256 of content>` or `symbol:<name>:<signature hash>`. */
         fingerprint: z.string().min(1),
-        note: z.string().min(1).max(500),
+        note: z.string().min(1),
         at: z.string().datetime(),
       }),
     )

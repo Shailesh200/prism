@@ -11,7 +11,7 @@ import type { DaemonRootRoute, DaemonTool } from "@repo-prism/daemon/server";
 import { PrismErrorCode, err, ok, prismError } from "@repo-prism/shared";
 import { z } from "zod";
 import { daemonBuildId } from "./daemon-attach.js";
-import { recordEvent } from "@repo-prism/shared/events";
+import { recordEvent, traced } from "@repo-prism/shared/events";
 import type { ToolDefinition } from "./tool-registry.js";
 import { TOOLS } from "./tools.js";
 
@@ -89,6 +89,14 @@ export async function daemonRoutes(): Promise<Map<string, DaemonTool>> {
       "/v1/prompt",
       {
         parseArgs: (raw) => parseWith(PromptArgs, raw),
+        // Never waits on an index: no snapshot yet answers this at once.
+        whenIndexing: () => ({
+          text: null,
+          reason: "still indexing",
+          files: 0,
+          named: false,
+          status: "indexing",
+        }),
         call: ({ workspace, env }, args) => {
           const { prompt, sessionId } = args as z.infer<typeof PromptArgs>;
           return promptContext(
@@ -164,12 +172,28 @@ const SNAPSHOT_QUIET_MS = 15_000;
 const PREWARM_QUIET_MS = 2_000;
 
 function prewarm(workspace: PrismWorkspace): Promise<void> {
-  return workspace
-    .prepareChange({ task: "prewarm", budget: 200 })
-    .then((result) => {
-      if (!result.ok)
-        degraded("daemon.prewarm", result.error, workspace.rootPath);
-    });
+  return traced("daemon.prewarm", () =>
+    workspace.prepareChange({ task: "prewarm", budget: 200 }),
+  ).then((result) => {
+    if (!result.ok)
+      degraded("daemon.prewarm", result.error, workspace.rootPath);
+  });
+}
+
+function hookSnapshot(
+  refresh: (workspace: PrismWorkspace) => Promise<unknown>,
+  workspace: PrismWorkspace,
+): Promise<void> {
+  return traced("daemon.hook_snapshot", () => refresh(workspace)).then(
+    () => undefined,
+  );
+}
+
+function repoMap(workspace: PrismWorkspace): Promise<void> {
+  return traced("daemon.repo_map", () => {
+    const map = workspace.repoMap({});
+    if (!map.ok) degraded("daemon.repo_map", map.error, workspace.rootPath);
+  });
 }
 
 /** Run the last `task` given for a key once that key has been quiet for `quietMs`. */
@@ -213,17 +237,15 @@ export async function daemonOnIndexed(): Promise<
   return async (workspace) => {
     if (seeded.has(workspace.rootPath)) {
       warms(workspace.rootPath, () => prewarm(workspace));
-      snapshots(workspace.rootPath, () => refreshHookSnapshot(workspace));
-      maps(workspace.rootPath, () => {
-        const map = workspace.repoMap({});
-        if (!map.ok) degraded("daemon.repo_map", map.error, workspace.rootPath);
-        return Promise.resolve();
-      });
+      snapshots(workspace.rootPath, () =>
+        hookSnapshot(refreshHookSnapshot, workspace),
+      );
+      maps(workspace.rootPath, () => repoMap(workspace));
       return;
     }
     seeded.add(workspace.rootPath);
     // First index: hooks are waiting on this file ("still indexing").
-    await refreshHookSnapshot(workspace);
+    await hookSnapshot(refreshHookSnapshot, workspace);
     await seedLenses(workspace).catch((error: unknown) =>
       degraded("daemon.seed_lenses", error, workspace.rootPath),
     );
@@ -233,10 +255,7 @@ export async function daemonOnIndexed(): Promise<
     await prewarm(workspace).catch((error: unknown) =>
       degraded("daemon.prewarm", error, workspace.rootPath),
     );
-    {
-      const map = workspace.repoMap({});
-      if (!map.ok) degraded("daemon.repo_map", map.error, workspace.rootPath);
-    }
+    await repoMap(workspace);
   };
 }
 

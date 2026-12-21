@@ -50,14 +50,14 @@ describe("P17 hook latency budgets", () => {
         env,
         daemon: async () => ({
           kind: "unavailable",
-          reason: "daemon did not answer",
+          reason: "daemon did not answer in time",
         }),
       },
     );
     expect(context(output)).toMatch(/^Lens: Dev/);
     expect(context(output)).not.toMatch(/files for this task/);
     expect(output.systemMessage).toBe(
-      "Prism · Dev lens + files skipped (index busy)",
+      "Prism · Dev lens + index still updating, files skipped",
     );
     const events = readFileSync(join(env.PRISM_HOME!, "events.jsonl"), "utf8");
     expect(events).toMatch(/"event":"prompt\.daemon"/);
