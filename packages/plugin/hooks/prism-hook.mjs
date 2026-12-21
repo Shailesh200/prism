@@ -669,6 +669,35 @@ function valueLineLite(value) {
 }
 
 /**
+ * One tip line for this stop, or null (M-102 §B4): `tips.mjs`, the bundle of
+ * shared `tips.ts`, counts the stop and picks at most one tip every third
+ * stop. Only where the stop line reaches the user's UI and not the model
+ * (Claude Code): the Cursor agent and opencode get none.
+ */
+async function stopTip(sessionId, files) {
+  const uiOnly =
+    stringList(input.workspace_roots).length === 0 && input.host !== "opencode";
+  if (!sessionId || !uiOnly) return null;
+  try {
+    const { stopTip: pick } = await import("./tips.mjs");
+    return pick({ root: cwd, sessionId, files: stringList(files) });
+  } catch (error) {
+    recordEvent({
+      event: "hook.tip",
+      outcome: "degraded",
+      reason: message(error),
+      workspace: cwd,
+    });
+    return null;
+  }
+}
+
+/** The stop's user line with the tip under it. */
+function withTip(text, tip) {
+  return tip ? `${text}\n${tip}` : text;
+}
+
+/**
  * Prefer the warm daemon's structural receipt (no mcp-server spawn). Fall
  * back to `prism-mcp --hook stop` only when the daemon is off. Past the
  * budget, or with no answer, say nothing (R-C4).
@@ -691,7 +720,8 @@ async function stop() {
     );
     if (answer?.ok && answer.value) {
       if (id) rememberStop(id, answer.value);
-      const text = renderReceiptLite(answer.value);
+      const tip = await stopTip(id, answer.value.touched?.files);
+      const text = withTip(renderReceiptLite(answer.value), tip);
       // For the user only: Stop context makes the agent take another turn.
       const payload = { systemMessage: text };
       log("receipt (daemon)");
@@ -751,7 +781,19 @@ async function stop() {
     return emit({}, `no receipt: ${detail}`, "degraded");
   }
   log("receipt");
-  process.stdout.write(out.endsWith("\n") ? out : `${out}\n`);
+  let shown = out;
+  try {
+    const parsed = JSON.parse(out);
+    const tip = await stopTip(id, null);
+    if (tip && typeof parsed.systemMessage === "string")
+      shown = JSON.stringify({
+        ...parsed,
+        systemMessage: withTip(parsed.systemMessage, tip),
+      });
+  } catch {
+    shown = out; // not JSON: pass the receipt through as it came
+  }
+  process.stdout.write(shown.endsWith("\n") ? shown : `${shown}\n`);
 }
 
 /**
@@ -1326,7 +1368,15 @@ async function prompt() {
   const mode = process.env.PRISM_AUTOPREPARE;
   if (mode === "0" || mode === "off") return emit({}, "autoprepare off");
   const text = typeof input.prompt === "string" ? input.prompt : "";
-  const verdict = classifyPrompt(text);
+  const shared = await import("./prompt-hook.mjs");
+  // A task or system notification is not the user asking (ADR-0069).
+  if (shared.isSystemPrompt(text))
+    return emit({}, "not a user prompt (notification)", "skipped");
+  // `/prism-qa …` and friends set the session mode, whatever the wording.
+  const modeCommand = shared.parseModeCommand(text) !== undefined;
+  const verdict = modeCommand
+    ? { kind: "change", rule: "mode command" }
+    : classifyPrompt(text);
   if (verdict.kind === "non_english") {
     recordEvent({
       event: "prompt.non_english",
@@ -1360,8 +1410,7 @@ async function prompt() {
   if (process.env.PRISM_DAEMON === "0") return promptInProcess(bin, verdict);
   const buildId = bin ? buildIdFor(bin) : undefined;
   let why = "auto-prepare";
-  const { runPromptHook } = await import("./prompt-hook.mjs");
-  const out = await runPromptHook(input, {
+  const out = await shared.runPromptHook(input, {
     root: cwd,
     startedAt: started,
     limitMs: PROMPT_WORK_MS,
@@ -1438,6 +1487,31 @@ function isLiteSession() {
   }
 }
 
+/**
+ * "Prism X.Y.Z available" once per version (M-102 §B5), from the cache the
+ * MCP server keeps (`~/.prism/update.json`): a hook never goes to the
+ * network. The installed version is the install record's; a local build
+ * (`source` set) gets no notice.
+ */
+async function updateNoticeLines() {
+  try {
+    const text = readFileOrNull(join(home(), "install.json"));
+    const record = text === null ? null : JSON.parse(text);
+    if (!record || typeof record.version !== "string" || record.source)
+      return [];
+    const { cachedUpdateNotice } = await import("./update-check.mjs");
+    const line = cachedUpdateNotice(record.version, "version");
+    return line ? [line] : [];
+  } catch (error) {
+    recordEvent({
+      event: "hook.update_notice",
+      outcome: "degraded",
+      reason: message(error),
+    });
+    return [];
+  }
+}
+
 let missingReason = "no snapshot yet";
 
 function chooseWorkspace() {
@@ -1471,7 +1545,10 @@ if (strength === "off") {
   await recordSessionBaseline(record);
   await startDaemon(record);
   // An old Prism hook config gets this release's entries, or one line on how.
-  const notice = await refreshHookConfig();
+  const notice = [
+    ...(await refreshHookConfig()),
+    ...(await updateNoticeLines()),
+  ];
   const shown = notice.length > 0 ? { systemMessage: notice.join("\n") } : {};
   // Stable first (plan P16): the fixed ruleset, then the repository part.
   // Claude Code already shows the MCP server's instructions, which embed the

@@ -1,7 +1,9 @@
 /**
  * `~/.prism/config.json`: user-level settings that apply to every workspace
  * (plan §0.3, COV-19): `extraTools[]`, the opt-in MCP tools registered on top
- * of the default nine, and `strength` (plan P5). The old all-tools environment switch is gone (§0.4 #25).
+ * of the default nine, `strength` (plan P5), `tips` (off with `false`) and
+ * `autoUpgrade` (opt-in, CLI only; ADR-0073). The old all-tools environment
+ * switch is gone (§0.4 #25).
  */
 import { mkdirSync, readFileSync, renameSync, writeFileSync } from "node:fs";
 import { dirname, join } from "node:path";
@@ -22,6 +24,8 @@ export const UserConfigSchema = z
   .object({
     extraTools: z.array(z.string().min(1)).optional(),
     strength: StrengthSchema.optional(),
+    tips: z.boolean().optional(),
+    autoUpgrade: z.boolean().optional(),
   })
   .strict();
 export type UserConfig = z.infer<typeof UserConfigSchema>;

@@ -25,11 +25,13 @@ use this page when you need the exhaustive index.
 | `prism findings` | findings |
 | `prism forget` | forget |
 | `prism graph` | graph |
+| `prism guideline` | guideline |
 | `prism habit` | habit |
 | `prism index` | index |
 | `prism install` | install |
 | `prism lens` | lens |
 | `prism memories` | memories |
+| `prism mode` | mode |
 | `prism overview` | overview |
 | `prism packages` | packages |
 | `prism prepare` | prepare |

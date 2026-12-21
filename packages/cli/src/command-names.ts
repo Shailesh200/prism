@@ -38,6 +38,8 @@ export const CLI_COMMAND_NAMES = [
   "receipts",
   "lens",
   "habit",
+  "mode",
+  "guideline",
   "remember",
   "forget",
   "memories",

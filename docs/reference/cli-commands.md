@@ -348,6 +348,31 @@ prism lens add perf --role "Checks hot paths" --focus "No new N+1" --checklist "
 prism lens override dev --check reuse_missed --path src/utils/formatDueDate.ts --note "intentionally differs"
 ```
 
+### `prism mode [mode] [guideline...]`
+
+Set the agent session's sticky mode: dev (write code), qa (test first, then bugs), architect (plan), or off
+
+| Argument | Meaning |
+|---|---|
+| `[mode]` | dev, qa, architect or off; omit to show the mode |
+| `[guideline...]` | A one-off rule for this session |
+
+| Option | Meaning |
+|---|---|
+| `--session <id>` | The agent session to set (default: the one active last in this repository) |
+
+```bash
+prism mode qa
+```
+
+```bash
+prism mode architect keep the public API
+```
+
+```bash
+prism mode off
+```
+
 ## Inspect structure
 
 ### `prism deps`
@@ -458,6 +483,26 @@ prism habit add "start my day" --step "github: list my open PRs and review reque
 
 ```bash
 prism habit show "start my day"
+```
+
+### `prism guideline <text-or-path...>`
+
+Save a rule this repository follows (text, or a file that holds it) for reviews to check
+
+| Argument | Meaning |
+|---|---|
+| `<text-or-path...>` | The rule, or a repo path |
+
+| Option | Meaning |
+|---|---|
+| `--mode <mode>` | Only for this mode: dev, qa or architect (repeatable) |
+
+```bash
+prism guideline "money is integer cents"
+```
+
+```bash
+prism guideline docs/STYLE.md --mode dev
 ```
 
 ### `prism remember <note...>`

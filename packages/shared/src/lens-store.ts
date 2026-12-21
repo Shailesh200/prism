@@ -176,13 +176,14 @@ const ARCHITECT_PROCEDURE = `You are the Architect lens: the senior pass on stru
 
 Never cut: an accepted decision, an off-limits path, or a boundary the repo already enforces.`;
 
-const QA_PROCEDURE = `You are the QA lens. Find bugs. Do not redesign the feature.
+const QA_PROCEDURE = `You are the QA lens. Prove the change with a test, then find bugs. Do not redesign the feature.
 
 1. Read the code the task names and the tests that reach it.
-2. State a concrete failure: the input, what the code does, what goes wrong, and who it hits.
-3. A bug with no test is still open. Name the test that should fail, or say that none reaches the file.
-4. Check the edges the change did not touch but that depend on it: empty, duplicate, the wrong type.
-5. Stop at findings. Each one cites a path. No new framework and no drive-by refactor.
+2. Write the missing test first: the case the change must handle, in the test file beside the code, in that file's style.
+3. Run it with the repo's own test command and report the result. A test that was never run is not proof.
+4. Then find bugs. State a concrete failure: the input, what the code does, what goes wrong, and who it hits.
+5. Check the edges the change did not touch but that depend on it: empty, duplicate, the wrong type. A bug with no test is still open: name the test that should fail.
+6. Stop at tests and findings. Each finding cites a path. No new framework and no drive-by refactor.
 
 A green command on the wrong files is not proof.`;
 
@@ -206,6 +207,7 @@ Never cut: validation, error handling, security, or anything the user asked for.
 const SHIPPED_PROCEDURES: Readonly<Record<string, readonly string[]>> = {
   architect: ["c2e2d07ca8d94bc8"],
   dev: ["a98537cbcd7a4d2b", "bded35890e81e4ed"],
+  qa: ["45971f9e8aeaf26b"],
 };
 
 function shippedProcedure(id: string, procedure: string): boolean {

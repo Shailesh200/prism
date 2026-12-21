@@ -19,6 +19,7 @@ import {
   type PrismError,
   type Result,
 } from "@repo-prism/shared";
+import { recordEvent } from "@repo-prism/shared/events";
 import { reportUsage } from "@repo-prism/shared/pulse";
 import { z, type ZodRawShape } from "zod";
 import { toMcpError, toMcpErrorFromThrown } from "./errors.js";
@@ -153,6 +154,17 @@ export function registerTools(
       async (rawArgs: unknown) => {
         const started = Date.now();
         const note = (ok: boolean, code?: string) => {
+          // Local only: `prism stats`, the `/prism` guide and tips read it.
+          recordEvent(
+            {
+              event: `tool.${tool.name}`,
+              outcome: ok ? "ok" : "error",
+              ...(ok ? {} : { reason: code ?? "failed" }),
+              workspace: resolveRoot(),
+              durationMs: Date.now() - started,
+            },
+            { env },
+          );
           reportUsage(
             {
               surface: "mcp",
