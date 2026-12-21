@@ -106,6 +106,42 @@
               ]
             },
             "default": []
+          },
+          "addons": {
+            "type": "array",
+            "items": {
+              "type": "object",
+              "properties": {
+                "skill": {
+                  "type": "string",
+                  "minLength": 1
+                },
+                "instructions": {
+                  "type": "string",
+                  "minLength": 1
+                },
+                "when": {
+                  "anyOf": [
+                    {
+                      "type": "string",
+                      "const": "always"
+                    },
+                    {
+                      "type": "string",
+                      "const": "risk:high"
+                    },
+                    {
+                      "type": "string",
+                      "pattern": "^lens:[a-z][a-z0-9-]*$"
+                    }
+                  ]
+                }
+              },
+              "required": [
+                "when"
+              ],
+              "additionalProperties": false
+            }
           }
         },
         "required": [
@@ -189,8 +225,78 @@
         "additionalProperties": false
       }
     },
-    "guidelines": {},
-    "review": {},
+    "guidelines": {
+      "type": "array",
+      "items": {
+        "type": "object",
+        "properties": {
+          "text": {
+            "type": "string",
+            "minLength": 1
+          },
+          "path": {
+            "type": "string",
+            "minLength": 1
+          },
+          "modes": {
+            "type": "array",
+            "items": {
+              "type": "string",
+              "enum": [
+                "dev",
+                "qa",
+                "architect",
+                "review"
+              ]
+            }
+          }
+        },
+        "additionalProperties": false
+      }
+    },
+    "review": {
+      "type": "object",
+      "properties": {
+        "addons": {
+          "type": "array",
+          "items": {
+            "type": "object",
+            "properties": {
+              "skill": {
+                "type": "string",
+                "minLength": 1
+              },
+              "instructions": {
+                "type": "string",
+                "minLength": 1
+              },
+              "when": {
+                "anyOf": [
+                  {
+                    "type": "string",
+                    "const": "always"
+                  },
+                  {
+                    "type": "string",
+                    "const": "risk:high"
+                  },
+                  {
+                    "type": "string",
+                    "pattern": "^lens:[a-z][a-z0-9-]*$"
+                  }
+                ]
+              }
+            },
+            "required": [
+              "when"
+            ],
+            "additionalProperties": false
+          },
+          "default": []
+        }
+      },
+      "additionalProperties": true
+    },
     "agents": {
       "type": "array",
       "items": {
