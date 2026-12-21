@@ -26,6 +26,7 @@ import {
   lensProcedure,
   readLensStore,
 } from "./lens-store.js";
+import type { LensDefinition } from "./lenses.js";
 import {
   buildPromptPack,
   lensLabel,
@@ -35,10 +36,23 @@ import {
 } from "./prepare-context.js";
 import { workspacePrismDir } from "./prism-home.js";
 import {
+  isSystemPrompt,
+  MODES,
+  parseModeCommand,
+  readSessionFile,
+  sessionMode,
+  setSessionMode,
+  writeSessionFile,
+  type Mode,
+} from "./session-file.js";
+import {
   readSessionStore,
   recordSent,
   writeSessionStore,
 } from "./session-store.js";
+
+// The plugin hook asks these before it classifies (it runs this bundle).
+export { isSystemPrompt, parseModeCommand } from "./session-file.js";
 
 export type PromptContextRequest = {
   readonly prompt: string;
@@ -123,13 +137,85 @@ export function markSessionOnce(
   return true;
 }
 
+/** The one line a prompt that reads like another mode gets (ADR-0069). */
+export const MODE_SUGGESTIONS: Readonly<Record<Mode, string>> = {
+  architect: "Looks like planning — `/prism-architect`",
+  qa: "Looks like testing or bug hunting — `/prism-qa`",
+  dev: "Looks like a code change — `/prism-dev`",
+};
+
 /**
- * The lens for this prompt, once per session (plan §5.3), and again when a
- * follow-up widens the scope ("everything", "anywhere"; round 4). A lens the
- * prompt names (or a custom trigger) applies to any prompt; Architect and QA
- * to a change, a review or a question; Dev, the default, to a change only.
- * Reads only the lens store, so the hook answers it while an index runs.
+ * The lens for this prompt (plan §5.3, ADR-0069). A session mode
+ * (`/prism-qa`…) is sticky: its procedure goes out once per mode and
+ * guideline, again when a follow-up widens the scope, and nothing flips it.
+ * With no mode, the first real prompt auto-picks as before (a named lens or
+ * a custom trigger on any prompt; Architect and QA on a change, review or
+ * question; Dev, the default, on a change only). After that a prompt that
+ * reads like another mode gets one suggestion line, once per lens, not a
+ * switch. Reads only the lens store and the session file, so the hook
+ * answers it while an index runs.
  */
+export async function sessionLens(
+  root: string,
+  prompt: string,
+  kind: string,
+  sessionId: string | undefined,
+  env: NodeJS.ProcessEnv,
+): Promise<{ readonly lens?: PromptPackLens; readonly suggestion?: string }> {
+  const store = await readLensStore(root, env);
+  const lenses = applyDefaultProcedures(
+    store.lenses.length > 0 ? store.lenses : DEFAULT_LENSES,
+  );
+  const pack = (lens: LensDefinition, guideline?: string): PromptPackLens => ({
+    id: lens.id,
+    name: lens.name,
+    procedure: guideline
+      ? `${lensProcedure(lens)}\n\nGuideline for this session: ${guideline}`
+      : lensProcedure(lens),
+  });
+  const active = sessionMode(root, sessionId, env);
+  const modeLens = active && lenses.find((lens) => lens.id === active.mode);
+  if (active && modeLens) {
+    const key = `${active.mode}:${active.guideline ?? ""}`;
+    if (sessionId) {
+      const sent = readSessionFile(root, sessionId, env).modeSent === key;
+      if (sent && !widensScope(prompt)) return {};
+      if (!sent) writeSessionFile(root, sessionId, { modeSent: key }, env);
+    }
+    return { lens: pack(modeLens, active.guideline) };
+  }
+  const choice = chooseLensDetailed(prompt, lenses);
+  if (!choice) return {};
+  const applies =
+    choice.by === "named" || choice.by === "trigger"
+      ? true
+      : choice.by === "default"
+        ? kind === "change"
+        : kind === "change" || kind === "review" || kind === "question";
+  if (!applies) return {};
+  const chosen = {
+    lens: {
+      ...pack(choice.lens),
+      ...(choice.conflict ? { conflict: choice.conflict } : {}),
+    },
+  };
+  if (!sessionId) return chosen;
+  const auto = readSessionFile(root, sessionId, env).autoLens;
+  if (!auto) {
+    writeSessionFile(root, sessionId, { autoLens: choice.lens.id }, env);
+    return chosen;
+  }
+  if (choice.lens.id === auto) return widensScope(prompt) ? chosen : {};
+  // A lens the prompt names is the user's own call for this prompt.
+  if (choice.by === "named") return chosen;
+  const id = choice.lens.id as Mode;
+  return (MODES as readonly string[]).includes(id) &&
+    markSessionOnce(root, sessionId, `suggest:${id}`, env)
+    ? { suggestion: MODE_SUGGESTIONS[id] }
+    : {};
+}
+
+/** The lens alone, for prepare_change on hosts with no prompt hook. */
 export async function promptLens(
   root: string,
   prompt: string,
@@ -137,28 +223,44 @@ export async function promptLens(
   sessionId: string | undefined,
   env: NodeJS.ProcessEnv,
 ): Promise<PromptPackLens | undefined> {
-  const store = await readLensStore(root, env);
-  const lenses = applyDefaultProcedures(
-    store.lenses.length > 0 ? store.lenses : DEFAULT_LENSES,
-  );
-  const choice = chooseLensDetailed(prompt, lenses);
-  if (!choice) return undefined;
-  const applies =
-    choice.by === "named" || choice.by === "trigger"
-      ? true
-      : choice.by === "default"
-        ? kind === "change"
-        : kind === "change" || kind === "review" || kind === "question";
-  if (!applies) return undefined;
-  const first =
-    !sessionId ||
-    markSessionOnce(root, sessionId, `lens:${choice.lens.id}`, env);
-  if (!first && !widensScope(prompt)) return undefined;
+  return (await sessionLens(root, prompt, kind, sessionId, env)).lens;
+}
+
+/**
+ * `/prism-dev`, `/prism-qa`, `/prism-architect`, `/prism-mode <mode|off>`:
+ * set the session's mode and send its procedure now, with the text after
+ * the command as a guideline for this session.
+ */
+async function modeCommandReply(
+  root: string,
+  prompt: string,
+  command: NonNullable<ReturnType<typeof parseModeCommand>>,
+  sessionId: string | undefined,
+  env: NodeJS.ProcessEnv,
+): Promise<Record<string, unknown>> {
+  if (!command.mode) {
+    const current = sessionMode(root, sessionId, env);
+    return {
+      systemMessage: current
+        ? `Prism · mode ${current.mode}`
+        : "Prism · no mode set (each prompt picks a lens)",
+    };
+  }
+  setSessionMode(root, command.mode, command.guideline, sessionId, env);
+  if (command.mode === "off") return { systemMessage: "Prism · mode off" };
+  const { lens } = await sessionLens(root, prompt, "change", sessionId, env);
+  if (!lens) return { systemMessage: `Prism · mode ${command.mode}` };
+  const text = buildPromptPack({ prep: null, prompt, lens }).text;
   return {
-    id: choice.lens.id,
-    name: choice.lens.name,
-    procedure: lensProcedure(choice.lens),
-    ...(choice.conflict ? { conflict: choice.conflict } : {}),
+    systemMessage: `Prism · mode ${lensLabel(lens.name)}`,
+    ...(text
+      ? {
+          hookSpecificOutput: {
+            hookEventName: "UserPromptSubmit",
+            additionalContext: text,
+          },
+        }
+      : {}),
   };
 }
 
@@ -319,6 +421,21 @@ export async function runPromptHook(
     return {};
   }
   const prompt = typeof input.prompt === "string" ? input.prompt : "";
+  // A notification the host sent on its own is not the user asking anything.
+  if (isSystemPrompt(prompt)) {
+    say("not a user prompt (notification)", "prompt.skipped");
+    return {};
+  }
+  const sessionId =
+    typeof input.session_id === "string" && input.session_id
+      ? input.session_id
+      : undefined;
+  const command = parseModeCommand(prompt);
+  if (command) {
+    const out = await modeCommandReply(root, prompt, command, sessionId, env);
+    say(`mode command (${command.mode ?? "show"})`, "prompt.mode", "ok");
+    return out;
+  }
   const kind = classifyPrompt(prompt).kind;
   if (!PROMPT_KINDS.includes(kind)) {
     say(`not a change request (${kind})`, "prompt.skipped");
@@ -326,10 +443,7 @@ export async function runPromptHook(
   }
   const limitMs =
     options.limitMs ?? Number(env.PRISM_AUTOPREPARE_MS ?? AUTO_PREPARE_MS);
-  const sessionId =
-    typeof input.session_id === "string" && input.session_id
-      ? input.session_id
-      : undefined;
+  let suggestion: string | null = null;
   let lensText: string | null = null;
   let lensReason = "";
   let lensName: string | null = null;
@@ -341,10 +455,15 @@ export async function runPromptHook(
     const text = parts.filter(Boolean).join("\n");
     // The user sees one line for whatever Prism gave the agent. A change
     // prompt always gets it; a question or review only with a lens.
-    const line = promptSummaryLine(
-      lensName && lensText ? [lensName, ...summary] : summary,
-      kind === "change",
-    );
+    const line = [
+      promptSummaryLine(
+        lensName && lensText ? [lensName, ...summary] : summary,
+        kind === "change",
+      ),
+      suggestion,
+    ]
+      .filter(Boolean)
+      .join("\n");
     const shown = line ? { systemMessage: line } : {};
     if (!text) {
       say(`said nothing (${reason})`, "prompt.quiet");
@@ -361,7 +480,9 @@ export async function runPromptHook(
   };
 
   try {
-    const lens = await promptLens(root, prompt, kind, sessionId, env);
+    const picked = await sessionLens(root, prompt, kind, sessionId, env);
+    const lens = picked.lens;
+    suggestion = picked.suggestion ?? null;
     if (lens) {
       lensText = buildPromptPack({ prep: null, prompt, lens }).text;
       lensReason = `; lens ${lens.id}`;

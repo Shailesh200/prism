@@ -10,11 +10,21 @@ import { existsSync } from "node:fs";
 import { execFileSync } from "node:child_process";
 import { join } from "node:path";
 import { PRISM_API_LEVEL, PRISM_CORE_VERSION } from "@repo-prism/core";
-import { err, ok, prismError, PrismErrorCode } from "@repo-prism/shared";
+import {
+  err,
+  ok,
+  prismError,
+  PrismErrorCode,
+  unusedTools,
+} from "@repo-prism/shared";
 import { workspaceCacheDir } from "@repo-prism/shared/prism-home";
 import { readInstallRecord } from "@repo-prism/shared/prism-bin";
 import { habitsDir, readHabits } from "@repo-prism/shared/habits";
-import { resolveStrength } from "@repo-prism/shared/user-config";
+import { readEventLines } from "@repo-prism/shared/events";
+import {
+  loadUserConfigSync,
+  resolveStrength,
+} from "@repo-prism/shared/user-config";
 import { stopDaemon } from "@repo-prism/daemon";
 import { INSTALL_HOSTS, type InstallHost } from "../install/hosts.js";
 import { hookConfigChecks } from "../install/hook-health.js";
@@ -60,6 +70,30 @@ export async function habitsChecks(
       label: "Habits",
       status: "ok",
       detail: `${count} habit${count === 1 ? "" : "s"} in ${habitsDir(env)}`,
+    },
+  ];
+}
+
+/**
+ * M-105: tools this repository has not called in 30 days, as a suggestion.
+ * Never turns anything off; `prism tools disable` does that on request.
+ */
+export function unusedToolChecks(
+  root: string,
+  env: NodeJS.ProcessEnv = process.env,
+  now: number = Date.now(),
+): Check[] {
+  const config = loadUserConfigSync(env);
+  const disabled = new Set(config.ok ? (config.value.disabledTools ?? []) : []);
+  const unused = unusedTools(readEventLines(env).lines, root, now).filter(
+    (name) => !disabled.has(name),
+  );
+  if (unused.length === 0) return [];
+  return [
+    {
+      label: "Tools",
+      status: "ok",
+      detail: `unused here for 30 days: ${unused.join(", ")}; fewer tools cost less context: prism tools disable ${unused.join(" ")}`,
     },
   ];
 }
@@ -192,6 +226,7 @@ export const doctorCommand: CommandHandler = async (context) => {
       : { label: "Strength", status: "fail", detail: strength.error.message },
   );
   checks.push(...(await habitsChecks()));
+  checks.push(...unusedToolChecks(context.workspace.path));
 
   if (context.args.positionals[0] === "skills") {
     const skills = checkSkills(context.workspace.path);

@@ -70,3 +70,19 @@ describe("serialiseForMcp (plan P16)", () => {
     expect(VOLATILE_KEYS.has("generatedAt")).toBe(true);
   });
 });
+
+describe("withoutDisabled (M-105)", () => {
+  it("drops disabled tools but never a protected one", async () => {
+    const { withoutDisabled } = await import("./tool-registry.js");
+    const tools = [
+      { name: "prepare_change" },
+      { name: "knowledge_graph" },
+      { name: "habits" },
+    ];
+    expect(
+      withoutDisabled(tools, ["knowledge_graph", "prepare_change", "nope"]).map(
+        (t) => t.name,
+      ),
+    ).toEqual(["prepare_change", "habits"]);
+  });
+});

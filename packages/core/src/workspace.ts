@@ -23,7 +23,16 @@ import {
   isOrphanEligibleSource,
   packageRootOf,
   type EntryPoints,
+  detectGuidelineHost,
+  guidelineEntries,
+  guidelinesForMode,
+  readSetupGuidance,
+  skillInstalled,
+  type GuidelineDigest,
+  type GuidelineHost,
 } from "@repo-prism/intelligence";
+import { DEFAULT_LENSES, readLensStore } from "@repo-prism/shared/lens-store";
+import { repoGuidelines, type GuidelinesInput } from "./guidelines.js";
 import { DEFAULT_MAX_FILE_BYTES } from "@repo-prism/indexer";
 import {
   computeBlastRadius,
@@ -60,6 +69,9 @@ import {
   type BlastRadiusReport,
   type ChangeReviewItem,
   type ChangeReviewReport,
+  type RiskBand,
+  reviewAddonLines,
+  selectReviewAddons,
   type CodeExplorerReport,
   type CodeExplorerTarget,
   type DnaReport,
@@ -69,6 +81,8 @@ import {
   type PrepareChange,
   type FindingRef,
   type GuardSession,
+  type TraceFrame,
+  type TraceToCode,
   type DependencyGraphDto,
   type GraphSnapshotDto,
   type IndexProgressEvent,
@@ -126,6 +140,14 @@ import {
 import { loadPrismConfigSync } from "./prism-config-load.js";
 import { readChangedPaths, type ChangedPaths } from "./git/changed-paths.js";
 import {
+  TRACE_GIT_CAP,
+  commitsForLine,
+  enclosingSymbol,
+  matchRepoPath,
+  parseStackTrace,
+  trackedFiles,
+} from "./trace.js";
+import {
   addPrismToGitignore,
   checkPrismGitignore,
   type PrismGitignoreStatus,
@@ -139,6 +161,10 @@ import {
 import type { CoChangePartner } from "./git/co-change.js";
 import type { IndexWorkspaceOptions, PrismEnginePorts } from "./ports.js";
 import { feedbackScores } from "@repo-prism/shared/feedback-store";
+import { pastMissReasons } from "./git/outcomes.js";
+
+/** Risk added to a reviewed file with a recorded past miss (M-105). */
+const PAST_MISS_RISK = 20;
 
 /**
  * Coarse path → domain keyword heuristics for `explainArea` (M-048 Phase 5).
@@ -226,7 +252,16 @@ export type ReviewChangesInput = {
   readonly paths: readonly string[];
   /** Diff base label to stamp on the report (display only). */
   readonly base?: string;
+  /** Lens the review runs with; picks `lens:<id>` add-ons (ADR-0071). */
+  readonly lens?: string;
+  /** Ask for the independent second pass even below high risk. */
+  readonly deep?: boolean;
+  /** Host for the no-double-load rule; read from `env` when omitted. */
+  readonly host?: GuidelineHost;
+  readonly env?: NodeJS.ProcessEnv;
 };
+
+export type { GuidelinesInput } from "./guidelines.js";
 
 export type PrismWorkspace = {
   readonly rootPath: string;
@@ -379,6 +414,13 @@ export type PrismWorkspace = {
   getPrismGitignoreStatus(): Promise<PrismGitignoreStatus>;
   /** Add `.prism/` to the workspace `.gitignore`. A write, so never implicit. */
   addPrismToGitignore(): Promise<PrismGitignoreStatus>;
+  /**
+   * Error to code (M-108 C6): each frame of a pasted stack trace or CI log
+   * (JS/TS, Python, Go, Java/Kotlin, C#, Ruby, PHP, Rust) placed in this repo
+   * — file, line, enclosing symbol, recent local commits on that line — and
+   * the blast radius of the innermost in-repo frame. Requires `index()`.
+   */
+  traceToCode(text: string): Promise<Result<TraceToCode, PrismError>>;
   blastRadius(input: {
     kind: "file" | "symbol";
     id: string;
@@ -438,6 +480,12 @@ export type PrismWorkspace = {
   reviewChanges(
     input: ReviewChangesInput,
   ): Promise<Result<ChangeReviewReport, PrismError>>;
+  /**
+   * The repo's guidelines for one mode (M-103): CONTRIBUTING, ADRs, agent
+   * rule files, lint configs, and the owner's saved ones, most specific
+   * first, within a token budget. Needs no index.
+   */
+  guidelines(input?: GuidelinesInput): Result<GuidelineDigest, PrismError>;
   /**
    * Deterministic module/folder summary (M-048 Phase 5): domain overlap from
    * DNA signals, dependency in/out degree, and local git ownership. Requires
@@ -1513,7 +1561,18 @@ export function createWorkspace(options: {
         })(),
       });
       if (!stale) warmSnapshot = snapshot;
-      return ok(prepared);
+      const missed = await pastMissReasons(lastSnapshot.rootPath);
+      if (missed.size === 0) return ok(prepared);
+      return ok({
+        ...prepared,
+        pack: {
+          ...prepared.pack,
+          files: prepared.pack.files.map((file) => {
+            const reason = missed.get(file.path);
+            return reason ? { ...file, why: [...file.why, reason] } : file;
+          }),
+        },
+      });
     },
     listFindings() {
       const gate = ensureOpen();
@@ -1719,6 +1778,79 @@ export function createWorkspace(options: {
         days: git.days,
       });
     },
+    async traceToCode(text) {
+      const gate = ensureImpact();
+      if (!gate.ok) return gate;
+      const snapshot = gate.value;
+      const parsed = parseStackTrace(text);
+      const notes: string[] = [];
+      if (parsed.length === 0) {
+        notes.push("No stack frames found in the text.");
+        return ok({ frames: [], notes } satisfies TraceToCode);
+      }
+      const repoFiles = [
+        ...new Set([
+          ...snapshot.files.map((f) => f.path),
+          ...trackedFiles(rootPath),
+        ]),
+      ];
+      let gitCalls = 0;
+      const frames: TraceFrame[] = parsed.map((frame) => {
+        const path = matchRepoPath(frame.file, rootPath, repoFiles);
+        if (!path) return { ...frame, inRepo: false, commits: [] };
+        const symbol = enclosingSymbol(snapshot, path, frame.line);
+        const commits =
+          gitCalls++ < TRACE_GIT_CAP
+            ? commitsForLine(rootPath, path, frame.line)
+            : [];
+        return {
+          ...frame,
+          inRepo: true,
+          path,
+          ...(symbol ? { symbol } : {}),
+          commits,
+        };
+      });
+      if (gitCalls > TRACE_GIT_CAP) {
+        notes.push(
+          `Commits looked up for the first ${TRACE_GIT_CAP} in-repo frames only.`,
+        );
+      }
+      // Python prints the innermost call last; every other runtime prints it first.
+      const order = frames.map((_, i) => i);
+      if (frames[0]?.language === "python") order.reverse();
+      const top = order.find((i) => frames[i]!.inRepo);
+      if (top === undefined) {
+        notes.push("No frame matches a file in this repository.");
+        return ok({ frames, notes } satisfies TraceToCode);
+      }
+      const topFrame = frames[top]!;
+      const target = topFrame.symbol
+        ? {
+            kind: "symbol" as const,
+            id: topFrame.symbol.name,
+            path: topFrame.path!,
+          }
+        : { kind: "file" as const, id: topFrame.path! };
+      const supported = ensureSupported(target);
+      const blast = supported.ok
+        ? computeBlastRadius(
+            target,
+            impactContextFor(
+              supported.value,
+              target.kind === "symbol",
+              softImpactCache,
+            ),
+          )
+        : supported;
+      if (!blast.ok) notes.push(`No blast radius: ${blast.error.message}`);
+      return ok({
+        frames,
+        top,
+        ...(blast.ok ? { blast: blast.value } : {}),
+        notes,
+      } satisfies TraceToCode);
+    },
     async blastRadius(input) {
       const gate = ensureSupported(input);
       if (!gate.ok) return gate;
@@ -1821,8 +1953,10 @@ export function createWorkspace(options: {
         judgments.push(...judgeOperational(path, text));
       }
       const items: ChangeReviewItem[] = [];
+      const missed = await pastMissReasons(rootPath);
       const callersOf = new Map<string, string[]>();
       const testsOf = new Map<string, string[]>();
+      const calleesOf = calleesByFile(buildDependencyGraph(gate.value).graph);
       for (const path of analysed) {
         // A deleted or unindexed file must not abort the review. The code
         // reading and the reach report still run for the files that resolve.
@@ -1847,7 +1981,10 @@ export function createWorkspace(options: {
         );
         items.push({
           path: blast.value.origin.path ?? path,
-          risk: blast.value.risk,
+          // M-105: a file where a change Prism passed was later reverted or fixed.
+          risk: missed.has(path)
+            ? Math.min(100, blast.value.risk + PAST_MISS_RISK)
+            : blast.value.risk,
           affectedFilesCount: blast.value.affectedFiles.length,
           ...(blast.value.hardAffectedCount !== undefined
             ? { hardAffectedCount: blast.value.hardAffectedCount }
@@ -1890,7 +2027,10 @@ export function createWorkspace(options: {
             callers: callersOf.get(item.path) ?? [],
             tests:
               testsOf.get(item.path) ?? item.testsLikelyAffected.slice(0, 5),
+            callees: calleesOf(item.path),
           })),
+          deep: input.deep === true || riskToBand(overallRisk) === "high",
+          ...(await reviewGuidance(rootPath, input, riskToBand(overallRisk))),
           proven: judgments
             .filter((item) => item.riskIfSkipped === "high")
             .map((item) => ({
@@ -1902,6 +2042,9 @@ export function createWorkspace(options: {
         }),
         ...(input.paths.length === 0 ? { message: "nothing changed" } : {}),
       } satisfies ChangeReviewReport);
+    },
+    guidelines(input = {}) {
+      return ok(repoGuidelines(rootPath, input));
     },
     repoMap(opts = {}) {
       const gate = ensureOpen();
@@ -2262,4 +2405,73 @@ function readHeadFile(rootPath: string, path: string): string | null {
   } catch {
     return null;
   }
+}
+
+const CALLEES_PER_FILE = 8;
+
+/**
+ * What each file calls in other files, read from the import graph:
+ * `path#name` for each value it imports (type-only imports are left out).
+ */
+function calleesByFile(graph: {
+  readonly edges: readonly {
+    readonly from: string;
+    readonly to: string;
+    readonly attrs?: Record<string, unknown> | undefined;
+  }[];
+}): (path: string) => string[] {
+  const byFile = new Map<string, string[]>();
+  for (const edge of graph.edges) {
+    if (!edge.from.startsWith("file:") || !edge.to.startsWith("file:"))
+      continue;
+    if (edge.attrs?.typeOnly === true) continue;
+    const from = edge.from.slice("file:".length);
+    const to = edge.to.slice("file:".length);
+    const names = (
+      (edge.attrs?.imported ?? edge.attrs?.specifiers ?? []) as unknown[]
+    ).filter(
+      (name): name is string => typeof name === "string" && name !== "*",
+    );
+    const list = byFile.get(from) ?? [];
+    list.push(...(names.length > 0 ? names.map((n) => `${to}#${n}`) : [to]));
+    byFile.set(from, list);
+  }
+  return (path) =>
+    [...new Set(byFile.get(path) ?? [])].slice(0, CALLEES_PER_FILE);
+}
+
+/**
+ * The review's guidelines and add-ons (M-103 C2/C3). Add-ons come from
+ * `prism.setup.json` and from the lenses this review runs with; they end the
+ * brief and never replace Prism's own pass (ADR-0071).
+ */
+async function reviewGuidance(
+  rootPath: string,
+  input: ReviewChangesInput,
+  band: RiskBand,
+): Promise<{ guidelines: string[]; addons: string[] }> {
+  const env = input.env ?? process.env;
+  const host = input.host ?? detectGuidelineHost(env);
+  const guidelines = guidelinesForMode(
+    guidelineEntries(rootPath, { host, env }),
+    "review",
+  ).lines;
+  const store = await readLensStore(rootPath, env);
+  const enabled = (
+    store.lenses.length > 0 ? store.lenses : DEFAULT_LENSES
+  ).filter((lens) => lens.enabled);
+  const active = input.lens
+    ? enabled.filter((lens) => lens.id === input.lens)
+    : enabled;
+  const lenses = active.map((lens) => lens.id);
+  const picked = [
+    ...selectReviewAddons(readSetupGuidance(rootPath).addons, { lenses, band }),
+    ...active.flatMap((lens) =>
+      selectReviewAddons(lens.addons ?? [], { lenses, band }),
+    ),
+  ];
+  const addons = reviewAddonLines(picked, (skill) =>
+    skillInstalled(rootPath, skill, { host, env }),
+  );
+  return { guidelines, addons };
 }

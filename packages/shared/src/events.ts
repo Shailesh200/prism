@@ -11,7 +11,9 @@
  */
 import {
   appendFileSync,
+  existsSync,
   mkdirSync,
+  readFileSync,
   renameSync,
   rmSync,
   statSync,
@@ -139,4 +141,29 @@ export async function traced<T>(
   } finally {
     trace(label, startedAt, env);
   }
+}
+
+/** Every event line, oldest generation first; torn lines are counted. */
+export function readEventLines(env: NodeJS.ProcessEnv): {
+  lines: EventLine[];
+  unreadable: number;
+} {
+  const base = eventsPath(env);
+  const lines: EventLine[] = [];
+  let unreadable = 0;
+  for (let n = EVENTS_GENERATIONS - 1; n >= 0; n -= 1) {
+    const path = n === 0 ? base : `${base}.${n}`;
+    if (!existsSync(path)) continue;
+    for (const raw of readFileSync(path, "utf8").split("\n")) {
+      if (!raw.trim()) continue;
+      try {
+        lines.push(JSON.parse(raw) as EventLine);
+      } catch (error) {
+        // A torn last line from a crashed writer: counted, never hidden.
+        if (!(error instanceof SyntaxError)) throw error;
+        unreadable += 1;
+      }
+    }
+  }
+  return { lines, unreadable };
 }

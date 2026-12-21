@@ -48,6 +48,72 @@ signals worth a second look before merge. Combined with
 Checkout needs full history (`fetch-depth: 0`) when comparing against a base
 branch.
 
+## How the agent writes the review
+
+`guard_session` with `review: true` returns a reading pack (`reading`): the
+riskiest files, their callers, callees, tests and a data-flow line, plus the
+method the agent follows. In order: correct (with a limit probe just below and
+above each limit), safe, load (races, a query per item, memory that only
+grows), tested, speed, then smaller code, each smaller-code finding marked
+delete, reuse, standard library, not needed, merge or split by job. Every
+finding needs a concrete case; no "consider". A `Lean: −N lines possible` line
+comes before the Receipt.
+
+`prism review --deep` (or `/prism-review --deep` in Claude Code) adds an
+independent second pass, on by default for a high-risk change: the agent
+starts a fresh subagent with only the reading pack and the list of findings
+already ruled on, and repeats until a round finds no Critical or High. A host
+with no subagents skips it and says so in the Receipt.
+
+## Repo guidelines
+
+The review and each mode follow the repo's own rules: `CONTRIBUTING*`, ADRs,
+`docs/**/style*`, agent rule files (`CLAUDE.md`, `AGENTS.md`, `GEMINI.md`,
+`.cursor/rules`, `.windsurf/rules`, `.clinerules`,
+`.github/copilot-instructions.md`) and lint or format configs, which are named
+with their tool ("enforced by eslint"), not pasted. A file the agent already
+loads (CLAUDE.md in Claude Code, AGENTS.md in Codex) is pointed to by section,
+never copied. Each mode gets at most about 600 tokens, most specific first.
+
+```bash
+prism guideline add "Money is integer cents" --mode dev
+prism guideline add --path docs/testing.md --mode qa
+prism guideline list
+prism guideline remove 1
+```
+
+## Review add-ons
+
+Prism's own pass always runs first. An add-on is something the agent runs
+after it, never instead of it: a skill, instructions, or both. Prism does not
+call a model; the agent runs the skill. Put add-ons in a repo-root
+`prism.setup.json`:
+
+```json
+{
+  "review": {
+    "addons": [
+      {
+        "skill": "llm-council",
+        "instructions": "Ask the council only about the Critical and High findings.",
+        "when": "risk:high"
+      }
+    ]
+  }
+}
+```
+
+`when` is `always`, `risk:high`, or `lens:<id>` (the review runs with that
+lens). The brief then ends with "After Prism's pass, run skill `llm-council`
+on this pack". If the skill is not installed (Claude Code: `.claude/skills/` or
+`~/.claude/skills/`), the brief says so and the review goes on. A custom lens
+can carry its own add-on:
+
+```bash
+prism lens add council --trigger "ask the council" \
+  --addon-skill llm-council --addon-when risk:high
+```
+
 ## When this is wrong
 
 - Shallow clones hide git-derived signals — see

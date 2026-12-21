@@ -7,6 +7,7 @@ import type { PrismWorkspace } from "@repo-prism/core";
 import {
   isTestPath,
   ok,
+  type GuidelineMode,
   type LensDefinition,
   type LensEvidence,
   type LensFact,
@@ -15,6 +16,7 @@ import {
 } from "@repo-prism/shared";
 import { chooseLens } from "@repo-prism/shared";
 import {
+  lensProcedure,
   readLensStore,
   seedLenses,
   type LensStore,
@@ -148,9 +150,28 @@ export type LensBrief = {
 const BRIEF_INSTRUCTION =
   'Judge only this lens. Every failed item must cite a path or a command from the evidence. Reply with JSON {"verdict":"pass|concern|fail","summary":"one line","reasoning":"...","failedChecks":[]}.';
 
-function instructionFor(lens: LensDefinition): string {
-  const procedure = lens.procedure?.trim() ?? "";
+/** The lens's mode for guidelines: the built-in id, else a review. */
+export function guidelineModeFor(lensId: string): GuidelineMode {
+  return lensId === "dev" || lensId === "qa" || lensId === "architect"
+    ? lensId
+    : "review";
+}
+
+function instructionFor(
+  lens: LensDefinition,
+  guidelines: readonly string[] = [],
+): string {
+  const procedure = lensProcedure(lens, guidelines).trim();
   return procedure ? `${procedure}\n\n${BRIEF_INSTRUCTION}` : BRIEF_INSTRUCTION;
+}
+
+function guidelinesFor(
+  workspace: PrismWorkspace,
+  lensId: string,
+  env: NodeJS.ProcessEnv,
+): string[] {
+  const digest = workspace.guidelines({ mode: guidelineModeFor(lensId), env });
+  return digest.ok ? digest.value.lines : [];
 }
 
 async function storeFor(
@@ -178,7 +199,7 @@ export async function briefsFor(
       lens,
       facts: store.facts.filter((row) => row.lens === lens.id),
       evidence: await evidenceFor(workspace, lens.evidence, task),
-      instruction: instructionFor(lens),
+      instruction: instructionFor(lens, guidelinesFor(workspace, lens.id, env)),
     });
   }
   return ok(briefs);
