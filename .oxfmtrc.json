@@ -3,6 +3,7 @@
     "**/dist/**",
     "**/node_modules/**",
     "**/.moon/**",
+    ".claude/worktrees/**",
     "**/fixtures/**",
     "**/*.generated.ts",
     "plans/mockups/**",
