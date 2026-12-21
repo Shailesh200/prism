@@ -440,8 +440,11 @@ describe("prism-hook", () => {
       hookArmed: false,
     });
     const out = () =>
-      (run("session", home, { cwd, session_id: "s1" }) as { systemMessage?: string })
-        .systemMessage ?? "";
+      (
+        run("session", home, { cwd, session_id: "s1" }) as {
+          systemMessage?: string;
+        }
+      ).systemMessage ?? "";
     expect(out()).not.toContain("Prism setup");
     const text = '{"version":1}\n';
     writeFileSync(join(cwd, "prism.setup.json"), text);

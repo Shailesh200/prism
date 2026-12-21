@@ -113,7 +113,7 @@ export const setupCommand: CommandHandler = async (context) => {
     if (host !== undefined && !SETUP_HOSTS.includes(host as SetupHost))
       return usage(`--host must be one of ${SETUP_HOSTS.join(", ")}.`);
     const hosts = host ? [host as SetupHost] : undefined;
-    const dryRun = context.args.flag("dry-run");
+    const dryRun = context.args.flag("dryRun");
     let approve = context.options.yes;
     if (!dryRun && !approve) {
       // Look first: ask only when there is code nobody approved yet.
