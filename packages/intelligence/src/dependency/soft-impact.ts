@@ -8,7 +8,6 @@ import {
   linkWorkspaceDeps,
   parseBundlerConfig,
   parseCiWorkflow,
-  parseCssImports,
   parseDockerfile,
   parseEnvFile,
   parseEslintConfig,
@@ -21,6 +20,18 @@ import {
   parseTestRunnerConfig,
   parseTsconfig,
 } from "./soft-impact-parsers.js";
+import { resolveRelativePath } from "./resolve.js";
+import {
+  helmChartRoot,
+  isComposeFile,
+  isKustomization,
+  parseCiLocalRefs,
+  parseCompose,
+  parseHelmTemplate,
+  parseKustomization,
+  parseStyleImports,
+  parseTerraform,
+} from "./soft-impact-devops.js";
 import {
   basenameOf,
   isBundlerConfig,
@@ -75,6 +86,9 @@ export function buildSoftImpactIndex(
   const sourceContents = new Map<string, string>();
 
   const pathSet = new Set(allPaths);
+  const sink = { pathSet, allPaths, edges, seen };
+  const stylePaths: string[] = [];
+  const tfPaths: string[] = [];
   const hasEnv = allPaths.some((p) => isEnvFile(basenameOf(p)));
   const sourcePaths = allPaths.filter((p) => /\.[cm]?[jt]sx?$/i.test(p));
 
@@ -94,9 +108,32 @@ export function buildSoftImpactIndex(
   for (const path of allPaths) {
     const base = basenameOf(path);
 
-    if (/\.(?:css|scss|less|pcss)$/i.test(base)) {
+    if (/\.(?:css|scss|sass|less|pcss)$/i.test(base)) {
+      stylePaths.push(path); // after the loop: `~pkg` needs every package.json
+      continue;
+    }
+
+    if (/\.tf$/i.test(base)) {
+      tfPaths.push(path);
+      continue;
+    }
+
+    if (isComposeFile(base)) {
       const source = readText(root, path);
-      if (source) parseCssImports(path, source, pathSet, edges, seen);
+      if (source) parseCompose(path, source, sink);
+      continue;
+    }
+
+    if (isKustomization(base)) {
+      const source = readText(root, path);
+      if (source) parseKustomization(path, source, sink);
+      continue;
+    }
+
+    const chartRoot = helmChartRoot(path, pathSet);
+    if (chartRoot !== null) {
+      const source = readText(root, path);
+      if (source) parseHelmTemplate(path, source, chartRoot, sink);
       continue;
     }
 
@@ -175,7 +212,10 @@ export function buildSoftImpactIndex(
 
     if (isCiWorkflow(path, base)) {
       const source = readText(root, path);
-      if (source) parseCiWorkflow(path, source, allPaths, edges, seen, state);
+      if (source) {
+        parseCiWorkflow(path, source, allPaths, edges, seen, state);
+        parseCiLocalRefs(path, source, sink);
+      }
       continue;
     }
 
@@ -238,6 +278,17 @@ export function buildSoftImpactIndex(
 
   linkWorkspaceDeps(packageJsonPaths, root, edges, seen);
 
+  const packageRoots = new Map(
+    [...packageNameByRoot].map(([dir, name]) => [name, dir] as const),
+  );
+  for (const path of stylePaths) {
+    const source = readText(root, path);
+    if (source) {
+      parseStyleImports(path, source, pathSet, packageRoots, edges, seen);
+    }
+  }
+  parseTerraform(root, tfPaths, sink);
+
   edges.sort((a, b) =>
     `${a.from}\0${a.to}\0${a.lane}`.localeCompare(
       `${b.from}\0${b.to}\0${b.lane}`,
@@ -251,6 +302,39 @@ export function buildSoftImpactIndex(
       ? { coverageNote: state.notes.sort().join("; ") }
       : {}),
   };
+}
+
+/**
+ * `import "./x.css"` / `import logo from "./logo.svg"`: a relative import of
+ * a file no plugin parses never enters the import graph, so it becomes a soft
+ * import edge here (M-109).
+ */
+export function assetImportEdges(
+  files: readonly {
+    readonly path: string;
+    readonly status: string;
+    readonly imports: readonly { readonly source: string }[];
+  }[],
+): SoftImpactEdge[] {
+  const unparsed = new Set(
+    files.filter((f) => f.status !== "analyzed").map((f) => f.path),
+  );
+  const edges: SoftImpactEdge[] = [];
+  for (const file of files) {
+    for (const imp of file.imports) {
+      const to = resolveRelativePath(file.path, imp.source);
+      if (to === null || !unparsed.has(to)) continue;
+      edges.push({
+        from: file.path,
+        to,
+        lane: "import",
+        reason: "imports a non-code file",
+        confidence: "high",
+        evidence: [`${file.path}: import "${imp.source}"`],
+      });
+    }
+  }
+  return edges;
 }
 
 /** Soft edges where `origin` is the config/manifest (`from`). */

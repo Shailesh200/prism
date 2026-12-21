@@ -100,7 +100,7 @@ const GLANCE: Array<{
     metric: "Agents",
     value: "4 of 4",
     means:
-      "Claude Code, Cursor, Codex and opencode pass install, doctor and a sample hook on macOS.",
+      "Claude Code, Cursor, Codex and opencode pass install, doctor and a sample hook on macOS. The twelve agents added since (Gemini CLI, Qwen Code, Windsurf, Kiro, Copilot CLI, Copilot in VS Code, Cline, Amp, Factory Droid, Zed, Kilo Code, Goose) pass the install matrix in a test home; they have not been run live.",
   },
 ];
 

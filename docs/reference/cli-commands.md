@@ -24,11 +24,11 @@ prism start
 
 ### `prism install <client>`
 
-Connect Prism to Claude Code, Cursor, Codex or opencode (MCP server, hooks, skills, rule line)
+Connect Prism to a coding agent (MCP server, rule line, and hooks and skills where the agent has them)
 
 | Argument | Meaning |
 |---|---|
-| `<client>` | claude, cursor, codex, opencode, or all |
+| `<client>` | claude, cursor, codex, opencode, gemini, qwen, windsurf, kiro, copilot, vscode, cline, amp, droid, zed, kilo, goose, agents-md, or all |
 
 | Option | Meaning |
 |---|---|
@@ -42,6 +42,10 @@ prism install claude
 
 ```bash
 prism install cursor --project
+```
+
+```bash
+prism install agents-md
 ```
 
 ```bash

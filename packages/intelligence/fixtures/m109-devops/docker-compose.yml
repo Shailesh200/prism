@@ -1,0 +1,11 @@
+services:
+  web:
+    build:
+      context: .
+      dockerfile: Dockerfile
+    env_file: config/web.env
+    volumes:
+      - ./config/app.conf:/etc/app.conf:ro
+      - data:/var/lib/data
+volumes:
+  data: {}

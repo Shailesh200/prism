@@ -114,9 +114,13 @@ type IdentityRow = {
  * we were about to write. `canReuseCachedFile` already relies on this, and a
  * schema version bump invalidates the whole cache when the derivation changes.
  *
- * The write is chunked and yields between chunks. One transaction for every
- * file blocks the daemon, so a tool call cannot get the "still indexing"
- * reply until the whole save finishes.
+ * The write is one transaction (M-101): a failure or a crash mid-save rolls
+ * back to the previous complete snapshot, never a half-written one with a new
+ * `index_meta`, which is written last. Serialising the payloads (the slow
+ * part) happens before it, in chunks that yield, so the daemon answers while
+ * it runs; the transaction itself only runs the prepared statements. It never
+ * spans a yield: another connection in this process waiting on the write
+ * lock would block the thread that holds it.
  */
 const SAVE_CHUNK = 50;
 
@@ -126,10 +130,22 @@ function yieldToEventLoop(): Promise<void> {
   });
 }
 
+type RowToWrite = readonly [
+  path: string,
+  contentHash: string | null,
+  pluginId: string | null,
+  status: string,
+  payloadJson: string,
+];
+
 export async function saveSnapshot(
   db: Database.Database,
   snapshot: IndexSnapshot,
-  options: { readonly prune?: boolean } = {},
+  options: {
+    readonly prune?: boolean;
+    /** Test hook: runs inside the transaction after each chunk of rows. */
+    readonly afterChunk?: (written: number) => void;
+  } = {},
 ): Promise<void> {
   await yieldToEventLoop();
   const existing = new Map<string, IdentityRow>();
@@ -141,23 +157,38 @@ export async function saveSnapshot(
     .all(snapshot.rootPath) as IdentityRow[];
   for (const row of rows) existing.set(row.path, row);
 
-  db.prepare(
-    `INSERT INTO index_meta
-      (root_path, repo_id, indexed_at, stats_json, warnings_json, source)
-     VALUES (?, ?, ?, ?, ?, 'local')
-     ON CONFLICT(root_path) DO UPDATE SET
-       repo_id = excluded.repo_id,
-       indexed_at = excluded.indexed_at,
-       stats_json = excluded.stats_json,
-       warnings_json = excluded.warnings_json,
-       source = excluded.source`,
-  ).run(
-    snapshot.rootPath,
-    snapshot.repoId,
-    snapshot.indexedAt,
-    JSON.stringify(snapshot.stats),
-    JSON.stringify(snapshot.warnings),
-  );
+  const live = new Set<string>();
+  const toWrite: RowToWrite[] = [];
+  for (let i = 0; i < snapshot.files.length; i += SAVE_CHUNK) {
+    for (const file of snapshot.files.slice(i, i + SAVE_CHUNK)) {
+      live.add(file.path);
+      const prior = existing.get(file.path);
+      if (
+        prior &&
+        prior.content_hash === file.contentHash &&
+        prior.plugin_id === file.pluginId &&
+        prior.status === file.status
+      ) {
+        continue;
+      }
+      const payload = {
+        symbols: file.symbols,
+        imports: file.imports,
+        exports: file.exports,
+        references: file.references,
+        diagnostics: file.diagnostics,
+        ...(file.error === undefined ? {} : { error: file.error }),
+      };
+      toWrite.push([
+        file.path,
+        file.contentHash,
+        file.pluginId,
+        file.status,
+        JSON.stringify(payload),
+      ]);
+    }
+    await yieldToEventLoop();
+  }
 
   const upsert = db.prepare(
     `INSERT INTO indexed_files
@@ -169,57 +200,39 @@ export async function saveSnapshot(
        status = excluded.status,
        payload_json = excluded.payload_json`,
   );
-
-  const live = new Set<string>();
-  const writeSlice = (slice: readonly IndexSnapshot["files"][number][]) => {
-    const tx = db.transaction(() => {
-      for (const file of slice) {
-        live.add(file.path);
-        const prior = existing.get(file.path);
-        if (
-          prior &&
-          prior.content_hash === file.contentHash &&
-          prior.plugin_id === file.pluginId &&
-          prior.status === file.status
-        ) {
-          continue;
-        }
-        const payload = {
-          symbols: file.symbols,
-          imports: file.imports,
-          exports: file.exports,
-          references: file.references,
-          diagnostics: file.diagnostics,
-          ...(file.error === undefined ? {} : { error: file.error }),
-        };
-        upsert.run(
-          snapshot.rootPath,
-          file.path,
-          file.contentHash,
-          file.pluginId,
-          file.status,
-          JSON.stringify(payload),
-        );
-      }
-    });
-    tx();
-  };
-
-  for (let i = 0; i < snapshot.files.length; i += SAVE_CHUNK) {
-    writeSlice(snapshot.files.slice(i, i + SAVE_CHUNK));
-    await yieldToEventLoop();
-  }
-
-  if (options.prune === false) return;
   const remove = db.prepare(
     `DELETE FROM indexed_files WHERE root_path = ? AND path = ?`,
   );
-  const tx = db.transaction(() => {
-    for (const path of existing.keys()) {
-      if (!live.has(path)) remove.run(snapshot.rootPath, path);
+  const meta = db.prepare(
+    `INSERT INTO index_meta
+      (root_path, repo_id, indexed_at, stats_json, warnings_json, source)
+     VALUES (?, ?, ?, ?, ?, 'local')
+     ON CONFLICT(root_path) DO UPDATE SET
+       repo_id = excluded.repo_id,
+       indexed_at = excluded.indexed_at,
+       stats_json = excluded.stats_json,
+       warnings_json = excluded.warnings_json,
+       source = excluded.source`,
+  );
+  db.transaction(() => {
+    for (let i = 0; i < toWrite.length; i += 1) {
+      upsert.run(snapshot.rootPath, ...toWrite[i]!);
+      if ((i + 1) % SAVE_CHUNK === 0 || i + 1 === toWrite.length)
+        options.afterChunk?.(i + 1);
     }
-  });
-  tx();
+    if (options.prune !== false) {
+      for (const path of existing.keys()) {
+        if (!live.has(path)) remove.run(snapshot.rootPath, path);
+      }
+    }
+    meta.run(
+      snapshot.rootPath,
+      snapshot.repoId,
+      snapshot.indexedAt,
+      JSON.stringify(snapshot.stats),
+      JSON.stringify(snapshot.warnings),
+    );
+  })();
 }
 
 /**

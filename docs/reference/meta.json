@@ -4,6 +4,7 @@
     "mcp-tools",
     "cli-commands",
     "configuration",
+    "agents",
     "capabilities",
     "mcp-prompts",
     "glossary"

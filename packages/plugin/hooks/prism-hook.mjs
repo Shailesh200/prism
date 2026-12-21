@@ -48,6 +48,9 @@ import { NON_ENGLISH_NOTE, classifyPrompt } from "./classify-prompt.mjs";
 
 const here = dirname(fileURLToPath(import.meta.url));
 const event = process.argv[2] ?? "";
+// `prism install cursor` runs `prism-hook.mjs session cursor`: Cursor's
+// hooks.json reads `additional_context`, not Claude's hookSpecificOutput.
+const cursorHost = process.argv[3] === "cursor";
 const started = Date.now();
 
 // One off switch: PRISM_HOOKS=0. The hook says nothing and does not check.
@@ -213,7 +216,9 @@ let cwdSource = "process.cwd";
  */
 function receiptLine() {
   const noStopHook =
-    stringList(input.workspace_roots).length > 0 || input.host === "opencode";
+    cursorHost ||
+    stringList(input.workspace_roots).length > 0 ||
+    input.host === "opencode";
   return noStopHook
     ? "No stop hook shows Prism's receipt here: before you say done after an edit, call receipt and report its verdict in one line."
     : "When you stop, Prism runs the checks this change reaches and prints a receipt.";
@@ -354,7 +359,12 @@ function log(said, outcome = "ok") {
 
 function emit(payload, said, outcome = "ok") {
   log(said, outcome);
-  process.stdout.write(JSON.stringify(payload));
+  const context = payload.hookSpecificOutput?.additionalContext;
+  process.stdout.write(
+    JSON.stringify(
+      cursorHost ? (context ? { additional_context: context } : {}) : payload,
+    ),
+  );
 }
 
 function relPath(file) {
@@ -1143,7 +1153,7 @@ function recordSession() {
  */
 async function refreshHookConfig() {
   const flag = process.env.PRISM_HOOK_REFRESH;
-  if (flag === "0" || input.host === "opencode") return [];
+  if (flag === "0" || input.host === "opencode" || cursorHost) return [];
   if (flag !== "1" && (process.env.VITEST || process.env.BUN_TEST)) return [];
   let config;
   try {
@@ -1357,6 +1367,52 @@ async function daemonPrompt(request, timeoutMs, buildId) {
   }
 }
 
+/** Positive when build id `a` (`<version>+<stamp>`) is newer than `b`. */
+function compareBuilds(a, b) {
+  const [va = "", sa = "0"] = a.split("+", 2);
+  const [vb = "", sb = "0"] = b.split("+", 2);
+  const [ca, pa] = va.split("-", 2);
+  const [cb, pb] = vb.split("-", 2);
+  const na = ca.split(".").map(Number);
+  const nb = cb.split(".").map(Number);
+  for (let i = 0; i < 3; i += 1) {
+    const diff = (na[i] || 0) - (nb[i] || 0);
+    if (diff !== 0) return Math.sign(diff);
+  }
+  if (Boolean(pa) !== Boolean(pb)) return pa ? -1 : 1; // a release beats its pre-release
+  if (pa !== pb) return pa < pb ? -1 : 1;
+  return Math.sign((Number(sa) || 0) - (Number(sb) || 0));
+}
+
+/**
+ * The prompt hook's quiet repair (M-101): start a daemon that is missing or
+ * unreachable; ask an older build to exit so the next prompt gets this one.
+ */
+async function repairDaemon(cause, buildId) {
+  if (cause === "no-daemon" || cause === "unreachable")
+    return startDaemon(await liveDaemon());
+  if (cause !== "build-mismatch" || !buildId) return;
+  const record = readDaemonRecordFile();
+  if (!record || typeof record.port !== "number") return;
+  try {
+    const res = await fetch(`http://127.0.0.1:${record.port}/v1/health`, {
+      headers: { Authorization: `Bearer ${record.token}` },
+      signal: AbortSignal.timeout(250),
+    });
+    const theirs = (await res.json())?.value?.buildId;
+    // Only a newer client replaces a daemon: two installs must not take turns.
+    if (typeof theirs === "string" && compareBuilds(buildId, theirs) > 0)
+      await daemonPost(record, "/v1/stop", {}, 250);
+  } catch (error) {
+    recordEvent({
+      event: "hook.daemon_replace",
+      outcome: "degraded",
+      reason: message(error),
+      workspace: cwd,
+    });
+  }
+}
+
 /**
  * Prompt submit (plan §5.8 H-PROMPT / P17, rounds 2–4): classify locally,
  * then run the shared prompt hook (`prompt-hook.mjs`, the bundle of
@@ -1420,6 +1476,7 @@ async function prompt() {
     files: {
       via: "daemon",
       call: (request, budget) => daemonPrompt(request, budget, buildId),
+      onUnavailable: (cause) => repairDaemon(cause, buildId),
     },
   });
   if (Object.keys(out).length === 0) return emit({}, why, "skipped");

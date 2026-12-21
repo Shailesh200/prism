@@ -157,6 +157,27 @@ describe("prism-hook", () => {
     }
   });
 
+  it("answers Cursor's hooks.json in its own shape (M-107)", () => {
+    const { home, cwd } = layout({
+      orientation: "Prism · demo: a library.",
+      offLimits: [],
+      needsSignOff: [],
+      hookArmed: false,
+    });
+    const result = spawnSync(process.execPath, [hook, "session", "cursor"], {
+      input: JSON.stringify({ cwd, session_id: "c-1" }),
+      encoding: "utf8",
+      env: hookEnv(home, home, { CLAUDE_PROJECT_DIR: "" }),
+    });
+    expect(result.status).toBe(0);
+    const out = JSON.parse(result.stdout) as Record<string, unknown>;
+    expect(Object.keys(out)).toEqual(["additional_context"]);
+    expect(out.additional_context).toContain("a library");
+    expect(out.additional_context).toContain(
+      "call receipt and report its verdict",
+    );
+  });
+
   it("starts the graph daemon with this repository warm (M-095)", async () => {
     const { home, cwd } = layout({
       orientation: "Prism · demo",
@@ -1281,7 +1302,25 @@ describe("prompt hook injects the prepare pack (token fixes 1, 2, 4)", () => {
 
   it("a daemon busy indexing still lets the lens through inside 1 s (round 3)", async () => {
     const { home, cwd } = layout(snapshot);
-    for (const [i, answer] of [{ hang: true }, { ready: false }].entries()) {
+    // A hung daemon, then one with no index yet ("indexing"): the second
+    // prompt within 5 minutes does not repeat the line (M-101).
+    const answers = [
+      { hang: true },
+      {
+        prompt: {
+          text: null,
+          reason: "still indexing",
+          files: 0,
+          named: false,
+          status: "indexing",
+        },
+      },
+    ];
+    const lines = [
+      "Prism · Dev lens + index still updating, files skipped",
+      "Prism · Dev lens",
+    ];
+    for (const [i, answer] of answers.entries()) {
       const server = await fakeDaemon(home, answer);
       try {
         const boot = nodeBootMs();
@@ -1293,9 +1332,7 @@ describe("prompt hook injects the prepare pack (token fixes 1, 2, 4)", () => {
         const text = out.hookSpecificOutput?.additionalContext ?? "";
         expect(text).toMatch(/^Lens: Dev\n/);
         expect(text).not.toContain("Prism · files");
-        expect(out.systemMessage).toBe(
-          "Prism · Dev lens + files skipped (index busy)",
-        );
+        expect(out.systemMessage).toBe(lines[i]);
         // The hook leaves 150 ms of its 1 s cap for node start-up. A loaded CI
         // runner can take longer than that just to boot node, so only boot
         // time over 150 ms is added. Spawn-to-exit also includes process

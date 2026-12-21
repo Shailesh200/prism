@@ -63,16 +63,16 @@ function pageRank(
     out.get(e.from)!.push(e.to);
   }
   for (let i = 0; i < ITERATIONS; i += 1) {
+    // Dangling files distribute evenly: summed once, not per file (was O(n²)).
+    let dangling = 0;
+    for (const f of files)
+      if (out.get(f)!.length === 0) dangling += scores.get(f) ?? 0;
     const next = new Map<string, number>();
-    for (const f of files) next.set(f, (1 - DAMPING) / n);
+    for (const f of files)
+      next.set(f, (1 - DAMPING) / n + (DAMPING * dangling) / n);
     for (const f of files) {
       const targets = out.get(f)!;
-      if (targets.length === 0) {
-        // Dangling: distribute evenly
-        const share = (DAMPING * (scores.get(f) ?? 0)) / n;
-        for (const t of files) next.set(t, (next.get(t) ?? 0) + share);
-        continue;
-      }
+      if (targets.length === 0) continue;
       const share = (DAMPING * (scores.get(f) ?? 0)) / targets.length;
       for (const t of targets) next.set(t, (next.get(t) ?? 0) + share);
     }

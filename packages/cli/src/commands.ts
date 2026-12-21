@@ -76,12 +76,13 @@ export const COMMANDS: readonly CommandSpec[] = [
     name: "install",
     group: "Set up",
     summary:
-      "Connect Prism to Claude Code, Cursor, Codex or opencode (MCP server, hooks, skills, rule line)",
+      "Connect Prism to a coding agent (MCP server, rule line, and hooks and skills where the agent has them)",
     handler: installCommand,
     arguments: [
       {
         syntax: "<client>",
-        description: "claude, cursor, codex, opencode, or all",
+        description:
+          "claude, cursor, codex, opencode, gemini, qwen, windsurf, kiro, copilot, vscode, cline, amp, droid, zed, kilo, goose, agents-md, or all",
       },
     ],
     options: [
@@ -102,6 +103,7 @@ export const COMMANDS: readonly CommandSpec[] = [
     examples: [
       "prism install claude",
       "prism install cursor --project",
+      "prism install agents-md",
       "prism install all --local ~/Prism",
     ],
   },

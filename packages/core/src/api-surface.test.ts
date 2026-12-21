@@ -45,6 +45,7 @@ const WORKSPACE_METHODS = [
   "getKnowledgeGraph",
   "getPrismGitignoreStatus",
   "getSelectedPackage",
+  "getSetupReport",
   "getStackProfile",
   "graph",
   "guardSession",

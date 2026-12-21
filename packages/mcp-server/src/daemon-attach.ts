@@ -7,12 +7,16 @@ import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
 import {
   callDaemonTool,
+  compareBuildIds,
   daemonBuildIdFor,
   daemonEnabled,
   type DaemonOutcome,
+  daemonStatus,
   ensureDaemon,
+  stopDaemon,
   warmDaemonWorkspace,
 } from "@repo-prism/daemon";
+import type { UnavailableCause } from "@repo-prism/shared/prompt-hook";
 import { readPackageVersion } from "./branding.js";
 import { recordEvent } from "@repo-prism/shared/events";
 
@@ -103,4 +107,28 @@ export async function startDaemonFor(
   if (started.kind === "ok") {
     await warmDaemonWorkspace({ root, env, buildId: daemonBuildId() });
   }
+}
+
+/**
+ * The prompt hook's quiet repair (M-101): no daemon or an unreachable one is
+ * started in the background; an older build is asked to exit so the next
+ * prompt starts this one. Never waits for the new daemon to answer.
+ */
+export async function repairDaemonForHook(
+  cause: UnavailableCause,
+  env: NodeJS.ProcessEnv = process.env,
+): Promise<void> {
+  if (!daemonEnabled(env)) return;
+  if (cause === "no-daemon" || cause === "unreachable") {
+    await ensureDaemon({ ...daemonCommand(), env, waitMs: 0 });
+    return;
+  }
+  if (cause !== "build-mismatch") return;
+  const running = await daemonStatus({ env, timeoutMs: 300 });
+  // Only a newer client replaces a daemon: two installs must not take turns.
+  if (
+    running.kind === "ok" &&
+    compareBuildIds(daemonBuildId(), running.value.buildId) > 0
+  )
+    await stopDaemon({ env });
 }

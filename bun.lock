@@ -82,6 +82,7 @@
       "version": "2.0.3",
       "dependencies": {
         "@repo-prism/analyzer": "workspace:*",
+        "@repo-prism/checks": "workspace:*",
         "@repo-prism/impact": "workspace:*",
         "@repo-prism/indexer": "workspace:*",
         "@repo-prism/intelligence": "workspace:*",
@@ -135,6 +136,7 @@
       "dependencies": {
         "@repo-prism/graph-engine": "workspace:*",
         "@repo-prism/shared": "workspace:*",
+        "yaml": "^2.9.0",
       },
     },
     "packages/mcp-server": {

@@ -1,7 +1,6 @@
 import {
   createAnalyzerHost,
-  createNoopPlugin,
-  createTypescriptPlugin,
+  createDefaultPlugins,
   type LanguagePluginInfo as AnalyzerPluginInfo,
 } from "@repo-prism/analyzer";
 import { createIndexerEngine, type IndexerEngine } from "@repo-prism/indexer";
@@ -39,7 +38,7 @@ function toCoreDetectorInfo(info: IntelligenceDetectorInfo): StackDetectorInfo {
 /** Default analyzer host: Oxc TypeScript/JS plugin + noop scaffold. */
 export function createDefaultAnalyzerPort(): AnalyzerPort {
   const host = createAnalyzerHost({
-    plugins: [createTypescriptPlugin(), createNoopPlugin()],
+    plugins: createDefaultPlugins(),
   });
   return {
     id: host.id,

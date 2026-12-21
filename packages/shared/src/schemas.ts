@@ -292,6 +292,9 @@ export const ImpactConfidenceSchema = z.enum(["high", "medium", "low"]);
 
 export type ImpactConfidence = z.infer<typeof ImpactConfidenceSchema>;
 
+/** `text`: the answer rests on files the text fallback read (M-109). */
+export const ParseConfidenceSchema = z.enum(["parsed", "text"]);
+
 export const BlastRadiusItemSchema = z.object({
   path: RepoRelativePathSchema,
   reason: z.string().min(1),
@@ -418,6 +421,8 @@ export const BlastRadiusReportSchema = z.object({
    * string registries, event buses, …) (M-056 / P-A7).
    */
   coverageLimitations: z.array(z.string().min(1)).optional(),
+  /** `text` when the origin or an affected file was read by the text fallback. */
+  confidence: ParseConfidenceSchema.optional(),
   /** Lite scenario pack: tests to run / configs·CI touching this. */
   scenarioChecklist: z.array(ScenarioChecklistSectionSchema).optional(),
   /**
@@ -1061,6 +1066,32 @@ export const DnaReportSchema = z.object({
 });
 
 export type DnaReport = z.infer<typeof DnaReportSchema>;
+
+/**
+ * What Prism detected and will use, with no user config (M-109, F4): parsed
+ * languages and how, package manager, test runners and the check commands
+ * `receipt` runs.
+ */
+export const SetupReportSchema = z.object({
+  languages: z.array(
+    z.object({
+      language: z.string().min(1),
+      files: z.number().int().nonnegative(),
+      confidence: ParseConfidenceSchema,
+    }),
+  ),
+  packageManager: z.string().optional(),
+  testRunners: z.array(z.string()),
+  frameworks: z.array(z.string()),
+  checks: z.array(
+    z.object({ name: z.string().min(1), command: z.string().min(1) }),
+  ),
+  missingChecks: z.array(
+    z.object({ name: z.string().min(1), reason: z.string().min(1) }),
+  ),
+});
+
+export type SetupReport = z.infer<typeof SetupReportSchema>;
 
 export const FeatureInfoSchema = z.object({
   id: z.string().min(1),
@@ -1861,6 +1892,10 @@ export const PrepareChangeSchema = z.object({
       total: z.number().int().nonnegative(),
     })
     .optional(),
+  /** `text` when a picked file was read by the text fallback (M-109). */
+  confidence: ParseConfidenceSchema.optional(),
+  /** Which picked files were read as text only. */
+  coverageLimitations: z.array(z.string().min(1)).optional(),
 });
 export type PrepareChange = z.infer<typeof PrepareChangeSchema>;
 

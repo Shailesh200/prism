@@ -1,0 +1,18 @@
+{
+  "$schema": "https://anthropic.com/claude-code/marketplace.schema.json",
+  "name": "prism",
+  "description": "Local software intelligence that catches what your coding agent missed. Composed with the connectors your editor already has.",
+  "owner": {
+    "name": "Prism",
+    "url": "https://www.prismhq.in"
+  },
+  "plugins": [
+    {
+      "name": "prism",
+      "description": "Local software intelligence that catches what your coding agent missed. Composed with the connectors your editor already has.",
+      "source": "./packages/plugin",
+      "category": "productivity",
+      "homepage": "https://www.prismhq.in"
+    }
+  ]
+}

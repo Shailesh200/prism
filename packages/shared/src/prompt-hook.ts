@@ -75,6 +75,8 @@ export type PromptContext = {
   readonly named: boolean;
   /** What the block held, in words, for the line the user sees (round 4). */
   readonly summary?: readonly string[];
+  /** `indexing`: the daemon has no index for this repo yet (M-101). */
+  readonly status?: "indexing";
 };
 
 /** Default wall budget for auto-prepare (plan P17): one daemon call. */
@@ -304,6 +306,60 @@ export type PromptFilesOutcome =
   | { readonly kind: "error"; readonly error: PrismError }
   | { readonly kind: "unavailable"; readonly reason: string };
 
+/**
+ * Why the daemon gave no file block (M-101). Only `timeout` means the index
+ * is busy; the rest are the daemon's own state and the user is not told.
+ */
+export type UnavailableCause =
+  | "timeout"
+  | "no-daemon"
+  | "unreachable"
+  | "build-mismatch"
+  | "server-error";
+
+/** The cause behind an `unavailable` reason from either daemon client. */
+export function unavailableCause(reason: string): UnavailableCause {
+  if (reason.includes("did not answer in time")) return "timeout";
+  if (reason.includes("another build")) return "build-mismatch";
+  if (reason.includes("not reachable")) return "unreachable";
+  if (
+    reason.includes("not running") ||
+    reason.includes("no daemon") ||
+    reason.includes("daemon is off") ||
+    reason.includes("did not start")
+  )
+    return "no-daemon";
+  return "server-error";
+}
+
+/** The one line a busy index gets, at most once per INDEX_UPDATING_EVERY_MS. */
+export const INDEX_UPDATING_NOTE = "index still updating, files skipped";
+export const INDEX_UPDATING_EVERY_MS = 5 * 60_000;
+
+/** True when the "index still updating" line may show for `root` now. */
+export function updatingNoteDue(
+  root: string,
+  env: NodeJS.ProcessEnv,
+  nowMs: number,
+): boolean {
+  const path = join(workspacePrismDir(root, env), "hooks", "updating.json");
+  let last = 0;
+  try {
+    last = Number(JSON.parse(readFileSync(path, "utf8"))?.at) || 0;
+  } catch (error) {
+    if ((error as NodeJS.ErrnoException).code !== "ENOENT")
+      degraded("prompt.updating_note", error, root, env);
+  }
+  if (nowMs - last < INDEX_UPDATING_EVERY_MS && nowMs >= last) return false;
+  try {
+    mkdirSync(dirname(path), { recursive: true });
+    writeFileSync(path, JSON.stringify({ at: nowMs }));
+  } catch (error) {
+    degraded("prompt.updating_note", error, root, env);
+  }
+  return true;
+}
+
 export type PromptFiles = {
   /** Ask for the file block; `budgetMs` is what is left of the limit. */
   readonly call: (
@@ -315,6 +371,11 @@ export type PromptFiles = {
    * means no block (P17 / HOOK-P2: never index in-process while it is on).
    */
   readonly via: "daemon" | "in-process";
+  /**
+   * The host's repair for a daemon that gave no block: start one
+   * (`no-daemon`, `unreachable`) or ask an old build to exit (`build-mismatch`).
+   */
+  readonly onUnavailable?: (cause: UnavailableCause) => Promise<void> | void;
 };
 
 /**
@@ -439,18 +500,36 @@ export async function runPromptHook(
     prompt,
     ...(sessionId ? { sessionId } : {}),
   };
-  const busy = (why: string) => {
-    say(why, why.startsWith("no time") ? "prompt.deadline" : "prompt.daemon");
-    return reply([lensText], `no file block (deadline)${lensReason}`, [
-      "files skipped (index busy)",
-    ]);
+  // The index is busy: one line, at most once per 5 minutes (M-101).
+  const busy = (why: string, event: string) => {
+    say(why, event);
+    const due = updatingNoteDue(root, env, now());
+    return reply(
+      [lensText],
+      `no file block (index updating)${lensReason}`,
+      due ? [INDEX_UPDATING_NOTE] : [],
+    );
   };
   const budget = limitMs - (now() - started);
   if (options.files.via === "daemon" && budget < 50)
-    return busy("no time left for the file block");
+    return busy("no time left for the file block", "prompt.deadline");
   const outcome = await options.files.call(request, budget);
-  if (outcome.kind === "unavailable")
-    return busy(`deadline (${outcome.reason})`);
+  if (outcome.kind === "unavailable") {
+    const cause = unavailableCause(outcome.reason);
+    if (cause === "timeout")
+      return busy(`deadline (${outcome.reason})`, "prompt.daemon");
+    // The daemon's own state, not the user's business: logged and repaired.
+    say(
+      `no file block: ${cause} (${outcome.reason})`,
+      `prompt.${cause.replace("-", "_")}`,
+    );
+    try {
+      await options.files.onUnavailable?.(cause);
+    } catch (error) {
+      degraded("prompt.daemon_repair", error, root, env);
+    }
+    return reply([lensText], `no file block (${cause})${lensReason}`);
+  }
   if (outcome.kind === "error") {
     const details = outcome.error.details as { reason?: unknown } | undefined;
     if (details?.reason === "language") {
@@ -465,13 +544,14 @@ export async function runPromptHook(
     return reply([lensText], `no file block${lensReason}`);
   }
   const answer = outcome.value;
+  if (answer.status === "indexing")
+    return busy("the daemon is still indexing", "prompt.indexing");
   const elapsed = now() - started;
-  if (elapsed > limitMs) {
-    say(`deadline (took ${elapsed}ms, over ${limitMs}ms)`, "prompt.deadline");
-    return reply([lensText], `no file block (deadline)${lensReason}`, [
-      "files skipped (index busy)",
-    ]);
-  }
+  if (elapsed > limitMs)
+    return busy(
+      `deadline (took ${elapsed}ms, over ${limitMs}ms)`,
+      "prompt.deadline",
+    );
   if (sessionId && answer.text) {
     try {
       rememberShown(sessionId, answer.shown ?? [], env);

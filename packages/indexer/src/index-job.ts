@@ -1,8 +1,7 @@
 import { join, resolve } from "node:path";
 import {
   createAnalyzerHost,
-  createNoopPlugin,
-  createTypescriptPlugin,
+  createDefaultPlugins,
   type AnalyzerHost,
 } from "@repo-prism/analyzer";
 import {
@@ -20,6 +19,7 @@ import {
   prismError,
   unsafeRepoId,
 } from "@repo-prism/shared";
+import { trace } from "@repo-prism/shared/events";
 import { openIndexCache, type IndexCacheDb } from "./cache/db.js";
 import {
   canReuseCachedFile,
@@ -31,6 +31,9 @@ import { prioritizePackageFirst } from "./package-first.js";
 import { resolveWorkspaceRoot } from "./workspace-root.js";
 
 export const DEFAULT_INDEX_CONCURRENCY = 4;
+
+/** Longest the parse loop runs before letting other work in. */
+const YIELD_EVERY_MS = 20;
 
 export type IndexJobOptions = {
   readonly concurrency?: number;
@@ -213,6 +216,7 @@ async function mapPool<T, R>(
 ): Promise<Result<R[], PrismError>> {
   const results: R[] = [];
   let next = 0;
+  let lastYield = performance.now();
 
   const runWorker = async (): Promise<Result<true, PrismError>> => {
     while (true) {
@@ -222,6 +226,11 @@ async function mapPool<T, R>(
       next += 1;
       if (index >= items.length) return ok(true);
       results[index] = await worker(items[index]!, index);
+      // Parsing is synchronous: give the daemon's requests a turn (M-101).
+      if (performance.now() - lastYield > YIELD_EVERY_MS) {
+        await new Promise((resolve) => setImmediate(resolve));
+        lastYield = performance.now();
+      }
     }
   };
 
@@ -259,7 +268,7 @@ export async function runIndexJob(
   const analyzer =
     options.analyzer ??
     createAnalyzerHost({
-      plugins: [createTypescriptPlugin(), createNoopPlugin()],
+      plugins: createDefaultPlugins(),
     });
 
   const gate0 = assertNotCancelled(options.signal);
@@ -442,7 +451,15 @@ export async function runIndexJob(
 
   for (const entry of entries) {
     const cached = cachedFiles.get(entry.path);
-    if (canReuseCachedFile(entry.contentHash, cached)) {
+    // A row cached before a plugin claimed this file (or under another one)
+    // is stale even when the content is unchanged (M-109).
+    const pluginMoved =
+      (cached?.status === "analyzed" ||
+        cached?.status === "skipped_unsupported") &&
+      cached.pluginId !==
+        (analyzer.registry.resolveForPath(join(rootPath, entry.path))?.id ??
+          null);
+    if (!pluginMoved && canReuseCachedFile(entry.contentHash, cached)) {
       // Refresh hash/status from inventory for skip rows; keep analysis payload.
       reused.push({
         ...cached,
@@ -469,6 +486,7 @@ export async function runIndexJob(
   });
 
   let done = reused.length;
+  const parseStarted = performance.now();
   const mapped = await mapPool(
     toAnalyze,
     concurrency,
@@ -485,6 +503,7 @@ export async function runIndexJob(
       return file;
     },
   );
+  trace(`index.parse ${toAnalyze.length} file(s)`, parseStarted);
   if (!mapped.ok) {
     cacheDb?.close();
     return mapped;
@@ -531,7 +550,9 @@ export async function runIndexJob(
   if (cacheDb) {
     try {
       // A partial index keeps the cached rows it did not visit.
+      const saveStarted = performance.now();
       await saveSnapshot(cacheDb.db, snapshot, { prune: !partial });
+      trace("index.save", saveStarted);
       emit(options.onProgress, {
         phase: "finalize",
         filesTotal: files.length,
