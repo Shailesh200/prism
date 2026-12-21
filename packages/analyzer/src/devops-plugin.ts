@@ -121,7 +121,7 @@ export function devopsSymbols(
       let inLocals = false;
       for (const line of lines) {
         if (inLocals) {
-          if (/^\}/.test(line.text)) inLocals = false;
+          if (line.text.startsWith("}")) inLocals = false;
           const m = /^\s{1,4}([\w-]+)\s*=/.exec(line.text);
           if (m) out.push(symbolAt(line, `local.${m[1]}`, "local", m[1]));
           continue;
@@ -173,7 +173,7 @@ export function devopsSymbols(
       let kind: Line | null = null;
       let inMeta = false;
       for (const line of lines) {
-        if (/^---/.test(line.text)) {
+        if (line.text.startsWith("---")) {
           kind = null;
           inMeta = false;
           continue;
