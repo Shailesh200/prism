@@ -37,7 +37,7 @@ Prism answers about the files around the TypeScript: single-file components, sty
 - [x] Integration: a script run by a workflow names the workflow in `blast_radius`; a Terraform module names its caller
 - [x] `verify:milestone` green (see §5)
 - [x] `plans/PROGRESS.md` row updated
-- [ ] Owner review → commit → merge → Verified → snippet
+- [x] Owner review → commit → merge → Verified → snippet
 
 ## 5. Verification
 
