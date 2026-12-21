@@ -87,6 +87,21 @@
           }
         ]
       }
+    ],
+    "PreCompact": [
+      {
+        "hooks": [
+          {
+            "type": "command",
+            "command": "node",
+            "args": [
+              "${CLAUDE_PLUGIN_ROOT}/hooks/prism-hook.mjs",
+              "handoff"
+            ],
+            "timeout": 10
+          }
+        ]
+      }
     ]
   }
 }
