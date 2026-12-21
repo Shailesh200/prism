@@ -1,0 +1,7 @@
+{
+  "id": "csharp",
+  "name": "C#",
+  "extensions": [".cs"],
+  "grammar": { "package": "tree-sitter-c-sharp", "version": "0.25.0", "license": "MIT" },
+  "exported": { "headerMatches": "\\b(public|protected)\\b" }
+}

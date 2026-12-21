@@ -1,0 +1,7 @@
+{
+  "id": "rust",
+  "name": "Rust",
+  "extensions": [".rs"],
+  "grammar": { "package": "tree-sitter-rust", "version": "0.24.0", "license": "MIT" },
+  "exported": { "headerMatches": "\\bpub\\b" }
+}

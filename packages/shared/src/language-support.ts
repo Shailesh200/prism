@@ -1,14 +1,19 @@
 /**
- * Language support (plan §4.6): Prism 2.0 analyses TypeScript and JavaScript
- * only. Every answer about a file in another source language, or about a repo
- * where under 20% of the source files are TS/JS, is `PRISM_UNSUPPORTED`
- * (reason: language) — never a guessed blast, test list or pack.
+ * Language support (plan §4.6, M-106): Prism parses TypeScript/JavaScript and,
+ * through tree-sitter, Python, Go, Java, Kotlin, C#, Rust, Ruby and PHP. Every
+ * answer about a file in another source language, or about a repo where under
+ * 20% of the source files are parsed, is `PRISM_UNSUPPORTED` (reason:
+ * language) — never a guessed blast, test list or pack.
  */
 import { PrismErrorCode, prismError, type PrismError } from "./errors.js";
 
-export const SUPPORTED_SOURCE_EXT = /\.(?:ts|tsx|mts|cts|js|jsx|mjs|cjs)$/i;
+const TS_JS_EXT = /\.(?:ts|tsx|mts|cts|js|jsx|mjs|cjs)$/i;
 
-/** Minimum share of TS/JS among source files for a repo to be supported. */
+/** Every extension a language plugin parses (TS/JS + the tree-sitter languages). */
+export const SUPPORTED_SOURCE_EXT =
+  /\.(?:ts|tsx|mts|cts|js|jsx|mjs|cjs|py|pyi|go|java|kt|kts|cs|rs|rb|rake|php)$/i;
+
+/** Minimum share of parsed source files for a repo to be supported. */
 export const MIN_SUPPORTED_SOURCE_SHARE = 0.2;
 
 const OTHER_LANGUAGES: ReadonlyArray<readonly [RegExp, string]> = [
@@ -17,7 +22,7 @@ const OTHER_LANGUAGES: ReadonlyArray<readonly [RegExp, string]> = [
   [/\.rs$/i, "Rust"],
   [/\.java$/i, "Java"],
   [/\.(?:kt|kts)$/i, "Kotlin"],
-  [/\.rb$/i, "Ruby"],
+  [/\.(?:rb|rake)$/i, "Ruby"],
   [/\.php$/i, "PHP"],
   [/\.cs$/i, "C#"],
   [/\.(?:c|h)$/i, "C"],
@@ -35,7 +40,7 @@ const OTHER_LANGUAGES: ReadonlyArray<readonly [RegExp, string]> = [
  */
 export function sourceLanguageOf(path: string): string | null {
   if (/\.d\.[cm]?ts$/i.test(path)) return "TypeScript/JavaScript";
-  if (SUPPORTED_SOURCE_EXT.test(path)) return "TypeScript/JavaScript";
+  if (TS_JS_EXT.test(path)) return "TypeScript/JavaScript";
   for (const [re, name] of OTHER_LANGUAGES) if (re.test(path)) return name;
   return null;
 }
@@ -46,7 +51,7 @@ export function isSupportedSourcePath(path: string): boolean {
 
 export type RepoLanguageSupport = {
   readonly supported: boolean;
-  /** TS/JS share of source files (0..1); 1 when there is no source at all. */
+  /** Parsed share of source files (0..1); 1 when there is no source at all. */
   readonly share: number;
   /** Most common unsupported language, when there is one. */
   readonly dominantUnsupported?: string;
@@ -62,7 +67,8 @@ export function repoLanguageSupport(
     const lang = sourceLanguageOf(p);
     if (lang === null) continue;
     total += 1;
-    if (lang === "TypeScript/JavaScript") supported += 1;
+    if (SUPPORTED_SOURCE_EXT.test(p) || lang === "TypeScript/JavaScript")
+      supported += 1;
     else others.set(lang, (others.get(lang) ?? 0) + 1);
   }
   const share = total === 0 ? 1 : supported / total;
@@ -77,7 +83,7 @@ export function repoLanguageSupport(
 }
 
 export const UNSUPPORTED_LANGUAGE_PREFIX =
-  "Prism 2.0 supports TypeScript and JavaScript only.";
+  "Prism analyses TypeScript, JavaScript, Python, Go, Java, Kotlin, C#, Rust, Ruby and PHP.";
 
 export function unsupportedLanguageError(language: string): PrismError {
   return prismError(
@@ -97,7 +103,11 @@ export function languageGate(
 ): PrismError | null {
   if (target !== undefined) {
     const lang = sourceLanguageOf(target);
-    if (lang !== null && lang !== "TypeScript/JavaScript")
+    if (
+      lang !== null &&
+      lang !== "TypeScript/JavaScript" &&
+      !SUPPORTED_SOURCE_EXT.test(target)
+    )
       return unsupportedLanguageError(lang);
   }
   const repo = repoLanguageSupport(inventoryPaths);

@@ -1,0 +1,8 @@
+{
+  "id": "php",
+  "name": "PHP",
+  "extensions": [".php"],
+  "grammar": { "package": "tree-sitter-php", "version": "0.24.2", "license": "MIT" },
+  "exported": { "headerNotMatches": "\\b(private|protected)\\b" },
+  "importSeparator": "\\"
+}

@@ -28,6 +28,13 @@ export {
   TYPESCRIPT_PLUGIN_ID,
 } from "./typescript-plugin.js";
 export {
+  createTreeSitterPlugin,
+  createTreeSitterPlugins,
+  LANGUAGES_DIR,
+  type ExportRule,
+  type LanguageSpec,
+} from "./tree-sitter-plugin.js";
+export {
   createAnalyzerHost,
   type AnalyzerHost,
   type AnalyzerHostOptions,

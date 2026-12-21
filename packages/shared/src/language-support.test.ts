@@ -6,37 +6,46 @@ import {
 } from "./language-support.js";
 
 describe("language support (plan §4.6, LANG)", () => {
-  it("LANG-1 a Python repo is unsupported with the 2.0 message", () => {
+  it("LANG-1 a Swift repo is unsupported with the language message", () => {
     const e = languageGate([
-      "cli.py",
-      "core.py",
-      "io.py",
-      "net.py",
-      "a.py",
-      "setup.cfg",
+      "App.swift",
+      "Core.swift",
+      "IO.swift",
+      "Net.swift",
+      "A.swift",
+      "Package.resolved",
       "scripts/x.js",
     ]);
     expect(e?.code).toBe("PRISM_UNSUPPORTED");
     expect(e?.message).toBe(
-      "Prism 2.0 supports TypeScript and JavaScript only. Python files are not analysed.",
+      "Prism analyses TypeScript, JavaScript, Python, Go, Java, Kotlin, C#, Rust, Ruby and PHP. Swift files are not analysed.",
     );
-    expect(e?.details).toEqual({ reason: "language", language: "Python" });
+    expect(e?.details).toEqual({ reason: "language", language: "Swift" });
   });
 
-  it("LANG-2 mixed repo: TS target analysed, .py target refused", () => {
-    const paths = ["a.ts", "b.ts", "tool.py"];
+  it("LANG-2 mixed repo: TS and Python targets analysed, .swift refused", () => {
+    const paths = ["a.ts", "b.ts", "tool.py", "x.swift"];
     expect(languageGate(paths, "a.ts")).toBeNull();
-    expect(languageGate(paths, "tool.py")?.message).toContain("Python");
+    expect(languageGate(paths, "tool.py")).toBeNull();
+    expect(languageGate(paths, "x.swift")?.message).toContain("Swift");
   });
 
   it("LANG-3 the 20% threshold", () => {
     expect(
-      repoLanguageSupport(["a.go", "b.go", "c.go", "d.go", "e.ts"]).supported,
+      repoLanguageSupport(["a.dart", "b.dart", "c.dart", "d.dart", "e.ts"])
+        .supported,
     ).toBe(true);
     expect(
-      repoLanguageSupport(["a.go", "b.go", "c.go", "d.go", "e.go", "f.ts"])
+      repoLanguageSupport(["a.lua", "b.lua", "c.lua", "d.lua", "e.lua", "f.go"])
         .supported,
     ).toBe(false);
+  });
+
+  it("LANG-5 the tree-sitter languages count as parsed (M-106)", () => {
+    for (const p of ["a.py", "a.go", "A.java", "A.kt", "A.cs", "a.rs", "a.rb", "a.php"]) {
+      expect(repoLanguageSupport([p]).supported).toBe(true);
+      expect(languageGate([p], p)).toBeNull();
+    }
   });
 
   it("LANG-4 non-source files never count either way", () => {

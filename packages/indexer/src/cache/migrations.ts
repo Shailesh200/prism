@@ -17,8 +17,9 @@ export const SCHEMA_VERSION = 1;
  * 2 — imports/re-exports carry `typeOnly` (plan §4.1).
  * 3 — imports carry `imported`, re-exports `importedName` (plan §4.2).
  * 4 — namespace imports narrowed to the members read (plan §4.2/§4.3).
+ * 5 — Python, Go, Java, Kotlin, C#, Rust, Ruby and PHP are parsed (M-106).
  */
-export const EXTRACTION_VERSION = 4;
+export const EXTRACTION_VERSION = 5;
 
 /** Marks a cache written by Prism 2.x. A cache without it is 1.x data. */
 export const SCHEMA_GENERATION = "2";

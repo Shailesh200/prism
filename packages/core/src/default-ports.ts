@@ -1,6 +1,7 @@
 import {
   createAnalyzerHost,
   createNoopPlugin,
+  createTreeSitterPlugins,
   createTypescriptPlugin,
   type LanguagePluginInfo as AnalyzerPluginInfo,
 } from "@repo-prism/analyzer";
@@ -39,7 +40,11 @@ function toCoreDetectorInfo(info: IntelligenceDetectorInfo): StackDetectorInfo {
 /** Default analyzer host: Oxc TypeScript/JS plugin + noop scaffold. */
 export function createDefaultAnalyzerPort(): AnalyzerPort {
   const host = createAnalyzerHost({
-    plugins: [createTypescriptPlugin(), createNoopPlugin()],
+    plugins: [
+      createTypescriptPlugin(),
+      ...createTreeSitterPlugins(),
+      createNoopPlugin(),
+    ],
   });
   return {
     id: host.id,

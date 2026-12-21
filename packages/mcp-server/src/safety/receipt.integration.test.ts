@@ -447,16 +447,16 @@ describe("buildChangeReceipt", () => {
 
   it("RE-6: lists an unsupported-language file and says unsupported_language", async () => {
     const fixture = await repo();
-    await fixture.write("scripts/tool.py", "print('hi')\n");
+    await fixture.write("scripts/tool.swift", "print(\"hi\")\n");
     const workspace = await open(fixture.root);
     const receipt = await buildChangeReceipt(workspace, { runChecks: false });
     expect(receipt.ok).toBe(true);
     if (!receipt.ok) return;
-    expect(receipt.value.unsupported).toEqual(["scripts/tool.py"]);
+    expect(receipt.value.unsupported).toEqual(["scripts/tool.swift"]);
     expect(receipt.value.verdict).toBe("not_proven");
     expect(receipt.value.reason).toBe("unsupported_language");
     expect(renderReceipt(receipt.value)).toMatch(
-      /Not analysed\s+scripts\/tool\.py/,
+      /Not analysed\s+scripts\/tool\.swift/,
     );
   });
 

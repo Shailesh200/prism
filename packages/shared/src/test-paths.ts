@@ -16,9 +16,12 @@ const TEST_DIRECTORY = /(^|\/)(__tests__|__mocks__|tests?|e2e|spec|specs)\//i;
 /** `foo.test.ts`, `foo.spec.tsx`, `foo.test.mts` and friends. */
 const TEST_FILENAME = /\.(test|spec)\.(tsx?|jsx?|mts|cts|mjs|cjs)$/i;
 
-/** Test files in languages Prism can detect but does not yet parse. */
+/** Test files of the tree-sitter languages (M-106). */
 const TEST_FILENAME_OTHER_LANGUAGES =
-  /(^|\/)(test_[^/]+\.py|[^/]+_test\.(py|go|rb)|[^/]+Test\.(java|kt|cs))$/i;
+  /(^|\/)(test_[^/]+\.py|conftest\.py|[^/]+_test\.(py|go|rb)|[^/]+_spec\.rb|[^/]+Tests?\.(java|kt|cs|php))$/i;
+
+/** .NET test projects: `MyApp.Tests/`, `MyApp.UnitTests/`. */
+const TEST_PROJECT_DIRECTORY = /(^|\/)[^/]+\.(Unit|Integration)?Tests\//;
 
 export function isTestPath(path: string): boolean {
   if (!path) return false;
@@ -26,6 +29,7 @@ export function isTestPath(path: string): boolean {
   return (
     TEST_DIRECTORY.test(normalized) ||
     TEST_FILENAME.test(normalized) ||
+    TEST_PROJECT_DIRECTORY.test(normalized) ||
     TEST_FILENAME_OTHER_LANGUAGES.test(normalized)
   );
 }

@@ -1,0 +1,7 @@
+{
+  "id": "go",
+  "name": "Go",
+  "extensions": [".go"],
+  "grammar": { "package": "tree-sitter-go", "version": "0.25.0", "license": "MIT" },
+  "exported": { "nameMatches": "^[A-Z]" }
+}

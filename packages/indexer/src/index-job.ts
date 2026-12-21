@@ -2,6 +2,7 @@ import { join, resolve } from "node:path";
 import {
   createAnalyzerHost,
   createNoopPlugin,
+  createTreeSitterPlugins,
   createTypescriptPlugin,
   type AnalyzerHost,
 } from "@repo-prism/analyzer";
@@ -259,7 +260,11 @@ export async function runIndexJob(
   const analyzer =
     options.analyzer ??
     createAnalyzerHost({
-      plugins: [createTypescriptPlugin(), createNoopPlugin()],
+      plugins: [
+      createTypescriptPlugin(),
+      ...createTreeSitterPlugins(),
+      createNoopPlugin(),
+    ],
     });
 
   const gate0 = assertNotCancelled(options.signal);
