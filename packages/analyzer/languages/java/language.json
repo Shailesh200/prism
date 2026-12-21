@@ -1,0 +1,7 @@
+{
+  "id": "java",
+  "name": "Java",
+  "extensions": [".java"],
+  "grammar": { "package": "tree-sitter-java", "version": "0.23.5", "license": "MIT" },
+  "exported": { "headerMatches": "\\b(public|protected)\\b" }
+}

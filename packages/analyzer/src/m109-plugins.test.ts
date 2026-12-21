@@ -21,22 +21,23 @@ describe("registry fallbacks (M-109)", () => {
     expect(r.resolveForPath("/x/Dockerfile")?.id).toBe("devops");
     expect(r.resolveForPath("/x/.github/workflows/ci.yml")?.id).toBe("devops");
     expect(r.resolveForPath("/x/infra/main.tf")?.id).toBe("devops");
-    expect(r.resolveForPath("/x/tool.py")?.id).toBe("text");
+    expect(r.resolveForPath("/x/tool.py")?.id).toBe("python"); // M-106
+    expect(r.resolveForPath("/x/tool.swift")?.id).toBe("text");
     expect(r.resolveForPath("/x/run.sh")?.id).toBe("text");
     expect(r.resolveForPath("/x/README.md")).toBeUndefined();
     expect(r.resolveForPath("/x/pnpm-lock.yaml")).toBeUndefined();
   });
 
-  it("a plugin registered later for .py beats the text fallback", () => {
-    const python: LanguagePlugin = {
+  it("a plugin registered later for .lua beats the text fallback", () => {
+    const lua: LanguagePlugin = {
       ...createDevopsPlugin(),
-      id: "python",
-      extensions: [".py"],
+      id: "lua",
+      extensions: [".lua"],
       fallback: false,
       spiVersion: ANALYZER_SPI_VERSION,
     };
-    const r = registry([...createDefaultPlugins(), python]);
-    expect(r.resolveForPath("/x/tool.py")?.id).toBe("python");
+    const r = registry([...createDefaultPlugins(), lua]);
+    expect(r.resolveForPath("/x/tool.lua")?.id).toBe("lua");
   });
 });
 

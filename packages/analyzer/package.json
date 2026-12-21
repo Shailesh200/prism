@@ -11,7 +11,8 @@
     }
   },
   "files": [
-    "dist"
+    "dist",
+    "languages"
   ],
   "scripts": {
     "build": "tsc -p tsconfig.json",
@@ -21,7 +22,8 @@
   },
   "dependencies": {
     "@repo-prism/shared": "workspace:*",
-    "oxc-parser": "^0.140.0"
+    "oxc-parser": "^0.140.0",
+    "web-tree-sitter": "^0.25"
   },
   "license": "MIT",
   "repository": {

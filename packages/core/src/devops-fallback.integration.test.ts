@@ -62,10 +62,10 @@ describe("M-109 DevOps, SFC and text fallback through Core", () => {
     );
   });
 
-  it("Python relative imports resolve with text confidence", async () => {
+  it("Python relative imports resolve, parsed since M-106", async () => {
     const report = await affected("tools/helpers.py");
     expect(report.affectedFiles.map((f) => f.path)).toContain("tools/gen.py");
-    expect(report.confidence).toBe("text");
+    expect(report.confidence).toBe("parsed");
   });
 
   it("SFC imports resolve both ways: TS → .vue → .vue and .svelte/.astro → TS", async () => {
@@ -102,7 +102,7 @@ describe("M-109 DevOps, SFC and text fallback through Core", () => {
     );
     expect(byLanguage.get("Vue")).toBe("parsed");
     expect(byLanguage.get("Terraform")).toBe("parsed");
-    expect(byLanguage.get("Python")).toBe("text");
+    expect(byLanguage.get("Python")).toBe("parsed"); // tree-sitter (M-106)
     expect(byLanguage.get("Shell")).toBe("text");
     // No scripts in the fixture's package.json: said, not invented.
     expect(setup.value.missingChecks.map((c) => c.name)).toContain("test");
@@ -116,6 +116,6 @@ describe("M-109 DevOps, SFC and text fallback through Core", () => {
     const py = await ws.graph({ mode: "find", name: "Generator" });
     if (!py.ok) throw new Error(py.error.message);
     expect(py.value.nodes.map((n) => n.path)).toContain("tools/gen.py");
-    expect(py.value.confidence).toBe("text");
+    expect(py.value.confidence).toBe("parsed"); // tree-sitter (M-106)
   });
 });

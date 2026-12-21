@@ -179,7 +179,7 @@ export function renderReceipt(
     lines.push(`${pad("Prove it")} ${proofLine(receipt.proof)}`);
   if (receipt.unsupported.length > 0) {
     lines.push(
-      `${pad("Not analysed")} ${receipt.unsupported.slice(0, 5).join(", ")}${receipt.unsupported.length > 5 ? ", …" : ""} (TypeScript and JavaScript only in 2.0)`,
+      `${pad("Not analysed")} ${receipt.unsupported.slice(0, 5).join(", ")}${receipt.unsupported.length > 5 ? ", …" : ""} (language not parsed)`,
     );
   }
   const value = receipt.value ? sessionValueLine(receipt.value) : null;

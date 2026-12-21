@@ -1,0 +1,7 @@
+{
+  "id": "python",
+  "name": "Python",
+  "extensions": [".py", ".pyi"],
+  "grammar": { "package": "tree-sitter-python", "version": "0.25.0", "license": "MIT" },
+  "exported": { "nameNotMatches": "^_" }
+}

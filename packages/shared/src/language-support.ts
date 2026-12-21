@@ -1,9 +1,14 @@
 /**
- * Language support (plan §4.6, M-109): TypeScript and JavaScript are parsed;
- * every other source language is read by the text fallback plugin and its
- * answers say `confidence: "text"` instead of being refused.
+ * Language support (plan §4.6, M-106, M-109): TypeScript and JavaScript are
+ * parsed by oxc; Python, Go, Java, Kotlin, C#, Rust, Ruby and PHP by
+ * tree-sitter; every other source language is read by the text fallback
+ * plugin and its answers say `confidence: "text"` instead of being refused.
  */
-export const SUPPORTED_SOURCE_EXT = /\.(?:ts|tsx|mts|cts|js|jsx|mjs|cjs)$/i;
+const TS_JS_EXT = /\.(?:ts|tsx|mts|cts|js|jsx|mjs|cjs)$/i;
+
+/** Every source extension a parser (not the text fallback) reads. */
+export const SUPPORTED_SOURCE_EXT =
+  /\.(?:ts|tsx|mts|cts|js|jsx|mjs|cjs|py|pyi|go|java|kt|kts|cs|rs|rb|rake|php)$/i;
 
 const OTHER_LANGUAGES: ReadonlyArray<readonly [RegExp, string]> = [
   [/\.(?:py|pyi)$/i, "Python"],
@@ -11,7 +16,7 @@ const OTHER_LANGUAGES: ReadonlyArray<readonly [RegExp, string]> = [
   [/\.rs$/i, "Rust"],
   [/\.java$/i, "Java"],
   [/\.(?:kt|kts)$/i, "Kotlin"],
-  [/\.rb$/i, "Ruby"],
+  [/\.(?:rb|rake)$/i, "Ruby"],
   [/\.php$/i, "PHP"],
   [/\.cs$/i, "C#"],
   [/\.(?:c|h)$/i, "C"],
@@ -29,7 +34,7 @@ const OTHER_LANGUAGES: ReadonlyArray<readonly [RegExp, string]> = [
  */
 export function sourceLanguageOf(path: string): string | null {
   if (/\.d\.[cm]?ts$/i.test(path)) return "TypeScript/JavaScript";
-  if (SUPPORTED_SOURCE_EXT.test(path)) return "TypeScript/JavaScript";
+  if (TS_JS_EXT.test(path)) return "TypeScript/JavaScript";
   for (const [re, name] of OTHER_LANGUAGES) if (re.test(path)) return name;
   return null;
 }

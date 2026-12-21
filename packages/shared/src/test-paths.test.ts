@@ -34,6 +34,12 @@ describe("isTestPath", () => {
     "lib/thing_test.rb",
     "src/ThingTest.java",
     "src/ThingTest.kt",
+    "app/conftest.py",
+    "lib/billing/invoice_spec.rb",
+    "src/Billing/InvoiceTest.php",
+    "src/ThingTests.cs",
+    "App.Tests/UserServiceSpecs.cs",
+    "App.UnitTests/Foo.cs",
   ])("recognises the non-TypeScript test file %s", (path) => {
     expect(isTestPath(path)).toBe(true);
   });
@@ -46,6 +52,8 @@ describe("isTestPath", () => {
     "src/protest/foo.ts",
     "src/attestation.ts",
     "README.md",
+    "src/Contest.java",
+    "App.Testing/Foo.cs",
   ])("does not treat %s as a test", (path) => {
     expect(isTestPath(path)).toBe(false);
   });

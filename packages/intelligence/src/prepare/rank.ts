@@ -12,7 +12,7 @@
 import {
   isTestPath,
   offLimitReason,
-  sourceLanguageOf,
+  isSupportedSourcePath,
   type IndexSnapshot,
 } from "@repo-prism/shared";
 
@@ -57,7 +57,7 @@ const DIRECTORY_WEIGHT = 0.5;
 /** Whether `path` is a source file Prepare may put in `files[]`. */
 export function isRankableSource(path: string): boolean {
   return (
-    sourceLanguageOf(path) === "TypeScript/JavaScript" &&
+    isSupportedSourcePath(path) &&
     !/\.d\.[cm]?ts$/i.test(path) &&
     !isTestPath(path) &&
     offLimitReason(path) === undefined

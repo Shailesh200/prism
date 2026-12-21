@@ -117,8 +117,11 @@ function copyDist(from, dest) {
     fail(`${from} has no dist/ — run bun run build first`);
   }
   cpSync(join(from, "dist"), join(dest, "dist"), { recursive: true });
-  if (existsSync(join(from, "media"))) {
-    cpSync(join(from, "media"), join(dest, "media"), { recursive: true });
+  // Data folders a package ships beside dist (`media`, analyzer `languages`).
+  const { files = [] } = readPkg(from);
+  for (const dir of new Set(["media", ...files])) {
+    if (dir === "dist" || !existsSync(join(from, dir))) continue;
+    cpSync(join(from, dir), join(dest, dir), { recursive: true });
   }
   for (const file of ["README.md", "LICENSE"]) {
     if (existsSync(join(from, file)))

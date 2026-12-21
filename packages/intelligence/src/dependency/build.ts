@@ -24,6 +24,10 @@ import {
   resolveRelativePath,
 } from "./resolve.js";
 import { loadTsconfigPathAliases, resolveAliasSpecifier } from "./aliases.js";
+import {
+  resolveLanguageImports,
+  TREE_SITTER_LANGUAGE_IDS,
+} from "./languages.js";
 
 export type DependencyGraphOptions = {
   /** Aggregate to local package nodes (reads package.json under rootPath). */
@@ -152,6 +156,7 @@ function collectFileEdges(
 
   for (const file of snapshot.files) {
     if (file.status !== "analyzed") continue;
+    if (file.pluginId && TREE_SITTER_LANGUAGE_IDS.has(file.pluginId)) continue;
     const fromDts = isTypeDeclarationPath(file.path);
 
     for (const imp of file.imports) {
@@ -324,6 +329,20 @@ function collectFileEdges(
       });
     }
   }
+
+  const languages = resolveLanguageImports(snapshot);
+  for (const e of languages.edges) {
+    pushEdge({
+      fromPath: e.fromPath,
+      toPath: e.toPath,
+      kind: "import",
+      source: e.source,
+      provenance: "heuristic",
+      ...(e.imported ? { imported: [...e.imported] } : {}),
+    });
+  }
+  for (const u of languages.unresolved)
+    unresolved.push({ ...u, kind: "import" });
 
   return {
     edges: edges.sort((a, b) => {

@@ -1,5 +1,6 @@
 import { describe, expect, it } from "vitest";
 import {
+  isSupportedSourcePath,
   parseConfidenceOf,
   sourceLanguageOf,
   withParseConfidence,
@@ -10,6 +11,22 @@ describe("language support (plan §4.6, M-109)", () => {
     expect(sourceLanguageOf("a.ts")).toBe("TypeScript/JavaScript");
     expect(sourceLanguageOf("cli.py")).toBe("Python");
     expect(sourceLanguageOf("README.md")).toBeNull();
+  });
+
+  it("LANG-4 the tree-sitter languages count as parsed source (M-106)", () => {
+    for (const p of [
+      "a.py",
+      "a.go",
+      "A.java",
+      "A.kt",
+      "A.cs",
+      "a.rs",
+      "a.rb",
+      "a.php",
+    ])
+      expect(isSupportedSourcePath(p)).toBe(true);
+    expect(isSupportedSourcePath("a.swift")).toBe(false);
+    expect(sourceLanguageOf("x.rake")).toBe("Ruby");
   });
 
   it("LANG-2 the text plugin's files are text confidence; parsers are parsed", () => {

@@ -5,7 +5,11 @@
  * re-export or a symbol only a test exercises.
  */
 
-import { isTestPath, type FindingRef } from "@repo-prism/shared";
+import {
+  isTestPath,
+  sourceLanguageOf,
+  type FindingRef,
+} from "@repo-prism/shared";
 import type { IndexSnapshot } from "@repo-prism/shared";
 import { buildKnowledgeGraph } from "../semantic/build.js";
 import { computeFindingFingerprint } from "./fingerprint.js";
@@ -32,6 +36,10 @@ export function listUnusedExportFindings(
     if (!symbol.exported) continue;
     if (referenced.has(symbol.id)) continue;
     if (isTestPath(symbol.path)) continue;
+    // shortcut: the knowledge graph resolves references through TS imports only;
+    // other languages' public symbols would all read as unused. Upgrade when
+    // semantic/build.ts follows the language edges (M-106).
+    if (sourceLanguageOf(symbol.path) !== "TypeScript/JavaScript") continue;
     if (BARREL_BASENAMES.has(basename(symbol.path))) continue;
     const title = `Unused export "${symbol.name}" in ${symbol.path}`;
     findings.push({

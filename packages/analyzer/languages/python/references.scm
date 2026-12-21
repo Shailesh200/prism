@@ -1,0 +1,5 @@
+(call function: (identifier) @reference.call)
+(call function: (attribute attribute: (identifier) @reference.member))
+(class_definition superclasses: (argument_list (identifier) @reference.extends))
+(type (identifier) @reference.type)
+(decorator (identifier) @reference.call)
