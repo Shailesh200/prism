@@ -92,9 +92,10 @@ export const setupCommand: CommandHandler = async (context) => {
 
   if (action === "export") {
     const out = context.args.option("out");
-    const exported = await setupExport(root, {
-      ...(out ? { out: resolve(context.cwd, out) } : {}),
-    });
+    const exported = await setupExport(
+      root,
+      out ? { out: resolve(context.cwd, out) } : {},
+    );
     if (!exported.ok) return exported;
     const { path, setup, skipped } = exported.value;
     return ok({

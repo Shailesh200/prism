@@ -585,7 +585,7 @@ function settingsChanges(
 }
 
 function notApplied(setup: SetupFile): string[] {
-  return [...(setup.modes?.default ? ["modes.default"] : [])];
+  return setup.modes?.default ? ["modes.default"] : [];
 }
 
 async function plan(
