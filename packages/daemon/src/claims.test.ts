@@ -12,7 +12,10 @@ function repoWithWorktree() {
   mkdirSync(join(main, ".git", "worktrees", "wt"), { recursive: true });
   writeFileSync(join(main, ".git", "worktrees", "wt", "commondir"), "../..\n");
   mkdirSync(wt);
-  writeFileSync(join(wt, ".git"), `gitdir: ${join(main, ".git", "worktrees", "wt")}\n`);
+  writeFileSync(
+    join(wt, ".git"),
+    `gitdir: ${join(main, ".git", "worktrees", "wt")}\n`,
+  );
   return { main, wt };
 }
 
@@ -26,10 +29,22 @@ describe("claims table (M-104 parallel agents)", () => {
   it("warns a session about files another live session holds, across worktrees", () => {
     const { main, wt } = repoWithWorktree();
     const table = createClaimsTable({ now: () => 1_000 });
-    expect(table.claim({ root: main, sessionId: "a", files: ["src/x.ts"] })).toEqual([]);
-    const seen = table.claim({ root: wt, sessionId: "b", files: ["src/x.ts", "src/y.ts"] });
+    expect(
+      table.claim({ root: main, sessionId: "a", files: ["src/x.ts"] }),
+    ).toEqual([]);
+    const seen = table.claim({
+      root: wt,
+      sessionId: "b",
+      files: ["src/x.ts", "src/y.ts"],
+    });
     expect(seen).toEqual([
-      { file: "src/x.ts", sessionId: "a", worktree: main, edited: false, since: 1_000 },
+      {
+        file: "src/x.ts",
+        sessionId: "a",
+        worktree: main,
+        edited: false,
+        since: 1_000,
+      },
     ]);
   });
 
@@ -51,11 +66,17 @@ describe("claims table (M-104 parallel agents)", () => {
     const { main } = repoWithWorktree();
     const table = createClaimsTable();
     table.claim({ root: main, sessionId: "host-1", edited: ["a.ts"] });
-    expect(table.claim({ root: main, sessionId: "host-1", files: ["a.ts"] })).toEqual([]);
+    expect(
+      table.claim({ root: main, sessionId: "host-1", files: ["a.ts"] }),
+    ).toEqual([]);
     // The same agent's MCP server has no host id: same checkout, no warning.
-    expect(table.claim({ root: main, sessionId: "mcp-9-9", files: ["a.ts"] })).toEqual([]);
+    expect(
+      table.claim({ root: main, sessionId: "mcp-9-9", files: ["a.ts"] }),
+    ).toEqual([]);
     // Two host sessions in one checkout do conflict.
-    expect(table.claim({ root: main, sessionId: "host-2", files: ["a.ts"] })).toHaveLength(1);
+    expect(
+      table.claim({ root: main, sessionId: "host-2", files: ["a.ts"] }),
+    ).toHaveLength(1);
   });
 
   it("drops a session idle for 30 minutes", () => {
@@ -64,7 +85,9 @@ describe("claims table (M-104 parallel agents)", () => {
     const table = createClaimsTable({ now: () => now });
     table.claim({ root: main, sessionId: "a", files: ["a.ts"] });
     now = 30 * 60 * 1000 + 1;
-    expect(table.claim({ root: wt, sessionId: "b", files: ["a.ts"] })).toEqual([]);
+    expect(table.claim({ root: wt, sessionId: "b", files: ["a.ts"] })).toEqual(
+      [],
+    );
     expect(table.list(main).map((c) => c.sessionId)).toEqual(["b"]);
   });
 });

@@ -85,7 +85,8 @@ describe("prism.setup.json schema (ADR-0070)", () => {
       }),
     );
     expect(parsed.ok).toBe(false);
-    if (!parsed.ok) expect(parsed.problems[0]?.field).toBe("mcpServers.x.env.KEY");
+    if (!parsed.ok)
+      expect(parsed.problems[0]?.field).toBe("mcpServers.x.env.KEY");
   });
 
   it("names the field that holds a secret or an absolute path", () => {
@@ -94,7 +95,10 @@ describe("prism.setup.json schema (ADR-0070)", () => {
         version: 1,
         hooks: [
           { event: "Stop", command: "node /Users/me/hooks/x.js" },
-          { event: "Stop", command: "curl -H 'Authorization: Bearer abcdefghijklmnop1234'" },
+          {
+            event: "Stop",
+            command: "curl -H 'Authorization: Bearer abcdefghijklmnop1234'",
+          },
         ],
       }),
     );
@@ -109,7 +113,9 @@ describe("prism.setup.json schema (ADR-0070)", () => {
   });
 
   it("passes routes and relative paths, refuses machine paths", () => {
-    expect(setupStringProblem("call /prism-dev, then /v1/receipt")).toBeUndefined();
+    expect(
+      setupStringProblem("call /prism-dev, then /v1/receipt"),
+    ).toBeUndefined();
     expect(setupStringProblem("node scripts/check.mjs")).toBeUndefined();
     expect(setupStringProblem("https://example.com/a/b")).toBeUndefined();
     expect(setupStringProblem("~/bin/tool")).toContain("absolute path");

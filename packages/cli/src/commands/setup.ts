@@ -62,14 +62,15 @@ export function renderApply(result: SetupApplyResult): string {
     ["habit", result.habits],
   ] as const) {
     for (const id of merge.added)
-      lines.push(`${result.dryRun ? "add" : "added"} ${label} ${id} to ~/.prism`);
+      lines.push(
+        `${result.dryRun ? "add" : "added"} ${label} ${id} to ~/.prism`,
+      );
     for (const id of merge.conflicts)
       lines.push(
         `conflict: you already have a different ${label} ${id}; yours was kept`,
       );
   }
-  for (const line of result.settings)
-    lines.push(`set ${line}`);
+  for (const line of result.settings) lines.push(`set ${line}`);
   if (result.notApplied.length > 0)
     lines.push(
       `kept in the file, not applied by this Prism: ${result.notApplied.join(", ")}`,

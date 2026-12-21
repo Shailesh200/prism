@@ -17,6 +17,7 @@ import { z } from "zod";
 import { findSecret, HabitSchema } from "./habits.js";
 import { LensDefinitionSchema } from "./lenses.js";
 import { StrengthSchema } from "./prism-config.js";
+import { GuidelineItemSchema, SetupGuidanceSchema } from "./repo-guidance.js";
 
 export const SETUP_FILE = "prism.setup.json";
 export const SETUP_SCHEMA_URL = "https://www.prismhq.in/schema/setup-1.json";
@@ -100,9 +101,9 @@ export const SetupFileSchema = z
       .optional(),
     lenses: z.array(SetupLensSchema).optional(),
     habits: z.array(HabitSchema.strict()).optional(),
-    // `guidelines` and `review` belong to M-103, which validates them.
-    guidelines: z.unknown().optional(),
-    review: z.unknown().optional(),
+    // M-103's schemas (ADR-0071): the review reads these two keys.
+    guidelines: z.array(GuidelineItemSchema).optional(),
+    review: SetupGuidanceSchema.shape.review,
     agents: z.array(SetupAgentSchema).optional(),
     mcpServers: z
       .record(z.string().regex(NAME), SetupMcpServerSchema)

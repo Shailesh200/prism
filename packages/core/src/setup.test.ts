@@ -104,8 +104,9 @@ describe("setup apply (M-104)", () => {
     expect(read(root, ".cursor/rules/prism-reviewer.mdc")).toContain(
       "alwaysApply: false",
     );
-    expect(JSON.parse(read(root, ".cursor/mcp.json")).mcpServers.linear.env)
-      .toEqual({ LINEAR_KEY: "${env:LINEAR_KEY}" });
+    expect(
+      JSON.parse(read(root, ".cursor/mcp.json")).mcpServers.linear.env,
+    ).toEqual({ LINEAR_KEY: "${env:LINEAR_KEY}" });
     const agents = read(root, "AGENTS.md");
     expect(agents.startsWith("# House rules\n")).toBe(true);
     expect(agents.match(/prism-setup:begin/g)).toHaveLength(1);
@@ -338,7 +339,11 @@ describe("setup export (M-104)", () => {
     write(root, ".claude/settings.json", {
       hooks: {
         Stop: [
-          { hooks: [{ type: "command", command: '"node" "/p/prism-hook.mjs" stop' }] },
+          {
+            hooks: [
+              { type: "command", command: '"node" "/p/prism-hook.mjs" stop' },
+            ],
+          },
           { hooks: [{ type: "command", command: "npm test" }] },
         ],
       },
@@ -360,7 +365,11 @@ describe("setup export (M-104)", () => {
       "triage",
     ]);
     expect(file.mcpServers).toEqual({
-      linear: { command: "npx", args: ["linear"], env: { LINEAR_KEY: "${LINEAR_KEY}" } },
+      linear: {
+        command: "npx",
+        args: ["linear"],
+        env: { LINEAR_KEY: "${LINEAR_KEY}" },
+      },
     });
     expect(file.hooks).toEqual([{ event: "Stop", command: "npm test" }]);
     expect(file.agents).toHaveLength(1);

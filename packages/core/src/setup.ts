@@ -368,7 +368,8 @@ function hostEdits(host: SetupHost, setup: SetupFile): Edit[] {
           text(`.claude/skills/${slug}/SKILL.md`, habitSkillMarkdown(habit)),
         );
       }
-      if (named.length > 0) edits.push(json(".mcp.json", "mcpServers", claudeServer));
+      if (named.length > 0)
+        edits.push(json(".mcp.json", "mcpServers", claudeServer));
       if (hooks.length > 0)
         edits.push({
           path: ".claude/settings.json",
@@ -441,14 +442,17 @@ function renderFiles(
 ): Rendered[] {
   const byPath = new Map<
     string,
-    { host: SetupHost; executable: boolean; before: string | null; after: string }
+    {
+      host: SetupHost;
+      executable: boolean;
+      before: string | null;
+      after: string;
+    }
   >();
   for (const host of hosts) {
     for (const edit of hostEdits(host, setup)) {
       const seen = byPath.get(edit.path);
-      const before = seen
-        ? seen.before
-        : readTextOrNull(join(root, edit.path));
+      const before = seen ? seen.before : readTextOrNull(join(root, edit.path));
       const after = edit.next(seen ? seen.after : before);
       byPath.set(edit.path, {
         host: seen?.host ?? host,
@@ -502,7 +506,8 @@ async function mergeHabits(
       (h) => normaliseHabitName(h.name) === key,
     );
     if (own) {
-      if (canonicalJson(own) !== canonicalJson(habit)) conflicts.push(habit.name);
+      if (canonicalJson(own) !== canonicalJson(habit))
+        conflicts.push(habit.name);
       continue;
     }
     if (!dryRun) {
@@ -542,10 +547,26 @@ function settingsChanges(
         const path = userConfigPath(env);
         atomicWrite(
           path,
-          jsonWithKeyText(readTextOrNull(path), ["extraTools"], [
-            ...have,
-            ...missing,
-          ]),
+          jsonWithKeyText(
+            readTextOrNull(path),
+            ["extraTools"],
+            [...have, ...missing],
+          ),
+        );
+        return ok(undefined);
+      });
+    }
+  }
+  if (wanted?.tips !== undefined) {
+    // A personal choice already made wins over the team file.
+    const user = loadUserConfigSync(env);
+    if (user.ok && user.value.tips === undefined) {
+      lines.push(`tips ${wanted.tips ? "on" : "off"} in ~/.prism/config.json`);
+      steps.push(() => {
+        const path = userConfigPath(env);
+        atomicWrite(
+          path,
+          jsonWithKeyText(readTextOrNull(path), ["tips"], wanted.tips),
         );
         return ok(undefined);
       });
@@ -564,12 +585,7 @@ function settingsChanges(
 }
 
 function notApplied(setup: SetupFile): string[] {
-  return [
-    ...(setup.modes?.default ? ["modes.default"] : []),
-    ...(setup.guidelines !== undefined ? ["guidelines"] : []),
-    ...(setup.review !== undefined ? ["review"] : []),
-    ...(setup.settings?.tips !== undefined ? ["settings.tips"] : []),
-  ];
+  return [...(setup.modes?.default ? ["modes.default"] : [])];
 }
 
 async function plan(
@@ -653,7 +669,8 @@ export async function setupApply(
   const planned = await plan(root, loaded.value, options, dryRun);
   if (!planned.ok) return planned;
   const { plan: p, rendered } = planned.value;
-  const trusted = !p.trust.needed || p.trust.approved || options.approve === true;
+  const trusted =
+    !p.trust.needed || p.trust.approved || options.approve === true;
   const written: string[] = [];
   const awaiting: string[] = [];
   if (!dryRun) {
@@ -689,7 +706,10 @@ export async function setupApply(
   }
   return ok({
     ...p,
-    trust: { ...p.trust, approved: p.trust.approved || (!dryRun && trusted && p.trust.needed) },
+    trust: {
+      ...p.trust,
+      approved: p.trust.approved || (!dryRun && trusted && p.trust.needed),
+    },
     dryRun,
     written,
     awaitingApproval: awaiting,
@@ -731,7 +751,12 @@ export async function setupStatus(
       drift: [],
       trust: null,
     };
-  const planned = await plan(root, { text, setup: parsed.setup }, options, true);
+  const planned = await plan(
+    root,
+    { text, setup: parsed.setup },
+    options,
+    true,
+  );
   if (!planned.ok)
     return {
       ...base,
@@ -867,7 +892,10 @@ function shareable<T>(
  */
 export async function setupExport(
   root: string,
-  options: SetupOptions & { readonly out?: string; readonly dryRun?: boolean } = {},
+  options: SetupOptions & {
+    readonly out?: string;
+    readonly dryRun?: boolean;
+  } = {},
 ): Promise<Result<SetupExportResult, PrismError>> {
   const env = options.env ?? process.env;
   const skipped: SetupProblem[] = [];
@@ -883,7 +911,9 @@ export async function setupExport(
   const lenses = shareable(
     store.lenses
       .filter((lens) => !lens.seededDefault)
-      .map(({ overrules: _o, updatedAt: _u, seededDefault: _s, ...lens }) => lens),
+      .map(
+        ({ overrules: _o, updatedAt: _u, seededDefault: _s, ...lens }) => lens,
+      ),
     "lenses",
     (lens) => lens.id,
     skipped,

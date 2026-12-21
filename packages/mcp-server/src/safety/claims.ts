@@ -5,7 +5,11 @@
  */
 import { relative } from "node:path";
 import { canonicalRoot } from "@repo-prism/shared/prism-home";
-import { claimFiles, daemonEnabled, type ClaimConflict } from "@repo-prism/daemon";
+import {
+  claimFiles,
+  daemonEnabled,
+  type ClaimConflict,
+} from "@repo-prism/daemon";
 
 export function conflictLine(
   root: string,
@@ -24,7 +28,10 @@ export function conflictLine(
 export async function otherSessions(
   root: string,
   sessionId: string,
-  files: { readonly files?: readonly string[]; readonly edited?: readonly string[] },
+  files: {
+    readonly files?: readonly string[];
+    readonly edited?: readonly string[];
+  },
   against: "files" | "edited",
   env: NodeJS.ProcessEnv,
 ): Promise<string[]> {

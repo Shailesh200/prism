@@ -46,8 +46,12 @@ function lastBaseline(
       ),
     ) as Record<string, unknown>;
     return {
-      ...(typeof raw.sessionId === "string" ? { sessionId: raw.sessionId } : {}),
-      ...(typeof raw.startedAt === "string" ? { startedAt: raw.startedAt } : {}),
+      ...(typeof raw.sessionId === "string"
+        ? { sessionId: raw.sessionId }
+        : {}),
+      ...(typeof raw.startedAt === "string"
+        ? { startedAt: raw.startedAt }
+        : {}),
     };
   } catch {
     return {}; // no baseline yet: the note covers what the receipts say
@@ -77,8 +81,7 @@ export async function buildHandoffNote(
   const since =
     (baseline.sessionId === sessionId ? baseline.startedAt : undefined) ??
     receipt?.generatedAt.slice(0, 10);
-  const changed =
-    receipt?.touched.files ?? readChangedPaths(root)?.paths ?? [];
+  const changed = receipt?.touched.files ?? readChangedPaths(root)?.paths ?? [];
   const store = await readLensStore(root, env);
   const decisions = store.reviews
     .filter((review) => !since || review.at >= since)
@@ -111,7 +114,11 @@ export async function buildHandoffNote(
       ? `${shipVerdictLabel(receipt)} (receipt ${receipt.id}${receipt.checksState === "pending" ? ", checks still running" : ""})`
       : "No receipt yet.",
     ...(receipt && receipt.notProven.length > 0
-      ? ["", "Unproven:", ...receipt.notProven.map((n) => `- ${n.path}: ${n.reason}`)]
+      ? [
+          "",
+          "Unproven:",
+          ...receipt.notProven.map((n) => `- ${n.path}: ${n.reason}`),
+        ]
       : []),
     "",
     "## Decisions",

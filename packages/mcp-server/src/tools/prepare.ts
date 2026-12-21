@@ -101,7 +101,8 @@ export const prepareChange = defineTool({
       "files",
       env,
     ).catch(() => []);
-    if (others.length > 0) value = { ...(value as object), otherSessions: others };
+    if (others.length > 0)
+      value = { ...(value as object), otherSessions: others };
     if (env[PROMPT_HOOK_ENV] === "1") return value;
     const picked = await promptLens(
       workspaceRoot,

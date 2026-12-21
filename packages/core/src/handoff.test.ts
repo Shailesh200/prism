@@ -21,14 +21,23 @@ const receipt = (over: Partial<ChangeReceipt>): ChangeReceipt => ({
   verdict: "not_proven",
   reason: "untested",
   checksState: "done",
-  touched: { files: ["src/a.ts"], totalFiles: 1, dependents: 2, truncated: false },
+  touched: {
+    files: ["src/a.ts"],
+    totalFiles: 1,
+    dependents: 2,
+    truncated: false,
+  },
   checks: [],
   testMode: "none",
   testFiles: [],
   notProven: [{ path: "src/a.ts", reason: "no test reaches it" }],
   unsupported: [],
   flags: [],
-  proof: { command: "npx vitest run src/a.test.ts", cwd: ".", proves: ["src/a.ts"] },
+  proof: {
+    command: "npx vitest run src/a.test.ts",
+    cwd: ".",
+    proves: ["src/a.ts"],
+  },
   sessionId: "sess-1",
   durationMs: 5,
   ...over,
@@ -41,24 +50,38 @@ describe("handoff notes (M-104 D3)", () => {
     mkdirSync(dir, { recursive: true });
     writeFileSync(
       join(dir, "session.json"),
-      JSON.stringify({ sessionId: "sess-1", startedAt: "2000-01-01T00:00:00.000Z", dirty: [] }),
+      JSON.stringify({
+        sessionId: "sess-1",
+        startedAt: "2000-01-01T00:00:00.000Z",
+        dirty: [],
+      }),
     );
     writeStoredReceipt(root, receipt({}), env);
     await recordLensReviews(
       root,
       "session diff",
       [],
-      [{ lens: "architect", verdict: "pass", reasoning: "Keeps the boundary." }],
+      [
+        {
+          lens: "architect",
+          verdict: "pass",
+          reasoning: "Keeps the boundary.",
+        },
+      ],
       env,
     ).catch(() => []);
     const note = await writeHandoffNote(root, { env });
     expect(note.sessionId).toBe("sess-1");
-    expect(note.path).toBe(join(workspacePrismDir(root, env), "handoff", "sess-1.md"));
+    expect(note.path).toBe(
+      join(workspacePrismDir(root, env), "handoff", "sess-1.md"),
+    );
     const text = readFileSync(note.path, "utf8");
     expect(text).toContain("## Changed files\n\n- src/a.ts");
     expect(text).toContain("NOT PROVEN (untested) (receipt abcdef1234)");
     expect(text).toContain("- src/a.ts: no test reaches it");
-    expect(text).toContain("Run `npx vitest run src/a.test.ts` to prove src/a.ts.");
+    expect(text).toContain(
+      "Run `npx vitest run src/a.test.ts` to prove src/a.ts.",
+    );
     expect(latestHandoff(root, env)).toEqual({
       path: note.path,
       verdict: "NOT PROVEN (untested) (receipt abcdef1234)",

@@ -76,9 +76,7 @@ describe("strength (plan P5)", () => {
       ok: true,
       value: { strength: "lite", source: "repo" },
     });
-    expect(
-      JSON.parse(readFileSync(repoConfig, "utf8")),
-    ).toEqual({
+    expect(JSON.parse(readFileSync(repoConfig, "utf8"))).toEqual({
       excludeGlobs: ["gen/**"],
       strength: "lite",
     });

@@ -360,10 +360,17 @@ export async function startDaemon(
       // Parallel agents (M-104): record this session's files, answer who else holds them.
       const strings = (value: unknown) =>
         Array.isArray(value)
-          ? value.filter((v): v is string => typeof v === "string").slice(0, 500)
+          ? value
+              .filter((v): v is string => typeof v === "string")
+              .slice(0, 500)
           : [];
       if (typeof body.sessionId !== "string" || !body.sessionId) {
-        return fail(res, 400, PrismErrorCode.VALIDATION, "sessionId is required");
+        return fail(
+          res,
+          400,
+          PrismErrorCode.VALIDATION,
+          "sessionId is required",
+        );
       }
       const conflicts = claims.claim({
         root,
