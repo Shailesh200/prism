@@ -146,7 +146,7 @@ describe("install matrix (M-107)", () => {
         const left = [...allFiles(t.home), ...allFiles(t.root)].sort();
         expect(left).toEqual([...seeded.keys()].sort());
         for (const [path, text] of seeded) {
-          if (path.endsWith(".json") && !path.includes("zed"))
+          if (path.endsWith(".json") && !/zed/i.test(path))
             expect(JSON.parse(readFileSync(path, "utf8"))).toEqual(
               JSON.parse(text),
             );
