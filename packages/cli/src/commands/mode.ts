@@ -1,16 +1,13 @@
 /**
- * `prism mode [dev|qa|architect|off] [guideline...]` and
- * `prism guideline <text or path> [--mode <mode>]` (M-102, ADR-0069).
+ * `prism mode [dev|qa|architect|off] [guideline...]` (M-102, ADR-0069).
+ * Saved repo guidelines are `prism guideline` (commands/guideline.ts).
  *
  * The mode is the session's sticky lens; it goes to the session active last
  * in this workspace (or `--session <id>`), and to `default` when none has
- * started. The guideline goes to `~/.prism/workspaces/<key>/guidelines.json`.
+ * started.
  */
-import { existsSync } from "node:fs";
-import { resolve } from "node:path";
 import { err, ok, PrismErrorCode, prismError } from "@repo-prism/shared";
 import {
-  addGuideline,
   MODES,
   sessionMode,
   setSessionMode,
@@ -52,39 +49,5 @@ export const modeCommand: CommandHandler = async (context) => {
       mode === "off"
         ? `Mode off for session ${set.sessionId}.`
         : `Mode ${mode} for session ${set.sessionId}${guideline ? `, guideline: ${guideline}` : ""}.`,
-  });
-};
-
-export const guidelineCommand: CommandHandler = async (context) => {
-  const text = context.args.positionals.join(" ").trim();
-  if (!text)
-    return err(
-      prismError(
-        PrismErrorCode.VALIDATION,
-        'Usage: prism guideline "<text>" | <path> [--mode <dev|qa|architect>]',
-      ),
-    );
-  const modes = context.args.values("mode");
-  const bad = modes.filter((m) => !(MODES as readonly string[]).includes(m));
-  if (bad.length > 0)
-    return err(
-      prismError(
-        PrismErrorCode.VALIDATION,
-        `Unknown mode ${bad.join(", ")}; use ${MODES.join(", ")}.`,
-      ),
-    );
-  const root = context.workspace.path;
-  // A repo file is saved by path, so the rule follows the file.
-  const isPath = !/\s/.test(text) && existsSync(resolve(root, text));
-  const saved = addGuideline(root, {
-    ...(isPath ? { path: text } : { text }),
-    ...(modes.length > 0 ? { modes: modes as Mode[] } : {}),
-  });
-  return ok({
-    data: saved,
-    human: () =>
-      saved.added
-        ? `Saved guideline ${isPath ? `(file ${text})` : `"${text}"`}; ${saved.count} in ${saved.path}.`
-        : `Already saved; ${saved.count} in ${saved.path}.`,
   });
 };

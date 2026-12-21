@@ -27,6 +27,7 @@ export {
   type KnowledgeGraphView,
   type NotifyWatchPathsInput,
   type PrismWorkspace,
+  type GuidelinesInput,
   type ReviewChangesInput,
   type StartWatchOptions,
   type WorkspacePackageInfo,
@@ -87,3 +88,13 @@ export type {
 } from "./ports.js";
 export { PRISM_API_LEVEL, PRISM_CORE_VERSION } from "./version.js";
 export type { GraphExportResult } from "./graph-export.js";
+export { repoGuidelines } from "./guidelines.js";
+export {
+  addManualGuideline,
+  manualGuidelinesPath,
+  readManualGuidelines,
+  readSetupGuidance,
+  removeManualGuideline,
+  type GuidelineDigest,
+  type GuidelineHost,
+} from "@repo-prism/intelligence";

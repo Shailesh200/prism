@@ -1,5 +1,7 @@
 import { z } from "zod";
+import { repoGuidelines } from "@repo-prism/core";
 import { writeLastPrepareChange } from "@repo-prism/core/prepare-history";
+import { lensProcedure } from "@repo-prism/shared/lens-store";
 import {
   PREPARE_RESPONSE_BUDGET,
   PREPARE_RESPONSE_CEILING,
@@ -11,6 +13,7 @@ import {
 import { defineTool } from "../tool-registry.js";
 import { dedupePrepareChange } from "@repo-prism/shared/session-dedupe";
 import { promptLens } from "../safety/prompt-context.js";
+import { guidelineModeFor } from "../safety/lenses.js";
 
 /** Set by `prism install` for hosts whose prompt hook already shows the line and lens. */
 export const PROMPT_HOOK_ENV = "PRISM_PROMPT_HOOK";
@@ -88,13 +91,36 @@ export const prepareChange = defineTool({
   // scope widens) and the plan cue, from the same builder. Then the receipt ask.
   async present(value, args, { workspaceRoot, env, tools }) {
     if (env[PROMPT_HOOK_ENV] === "1") return value;
-    const lens = await promptLens(
+    const picked = await promptLens(
       workspaceRoot,
       args.task,
       "change",
       args.sessionId ?? SERVER_SESSION,
       env,
     ).catch(() => undefined);
+    // The mode's repo guidelines ride on its procedure (M-103 C2).
+    const guidelines = picked
+      ? repoGuidelines(workspaceRoot, {
+          mode: guidelineModeFor(picked.id),
+          env,
+        }).lines
+      : [];
+    const lens =
+      picked && guidelines.length > 0
+        ? {
+            ...picked,
+            procedure: lensProcedure(
+              {
+                role: "",
+                focus: "",
+                tone: "",
+                checklist: [],
+                procedure: picked.procedure,
+              },
+              guidelines,
+            ),
+          }
+        : picked;
     const pack = buildPromptPack({
       prep: value as PrepareChange,
       prompt: args.task,

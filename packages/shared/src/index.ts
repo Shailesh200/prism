@@ -358,9 +358,12 @@ export {
 export {
   CODE_READING_ORDER,
   CODE_READING_RULES,
+  CODE_READING_SECOND_PASS,
   CODE_READING_TARGETS,
   REVIEW_SEVERITIES,
   buildCodeReading,
+  dataFlowLine,
+  reviewMethodMarkdown,
   noteFromProven,
   reviewReceipt,
   type CodeReading,
@@ -369,6 +372,20 @@ export {
   type ReviewReceipt,
   type ReviewSeverity,
 } from "./code-reading.js";
+export {
+  GUIDELINE_BUDGET_TOKENS,
+  GUIDELINE_MODES,
+  GuidelineItemSchema,
+  ReviewAddonSchema,
+  ReviewAddonWhenSchema,
+  SetupGuidanceSchema,
+  reviewAddonLines,
+  selectReviewAddons,
+  type GuidelineItem,
+  type GuidelineMode,
+  type ReviewAddon,
+  type SetupGuidance,
+} from "./repo-guidance.js";
 export {
   GuardCheckKindSchema,
   GUARD_CHECK_KINDS,

@@ -11,8 +11,9 @@ import { dataCommand } from "./commands/data-prune.js";
 import { graphCommand } from "./commands/graph.js";
 import { habitCommand } from "./commands/habit.js";
 import { strengthCommand } from "./commands/strength.js";
+import { guidelineCommand } from "./commands/guideline.js";
 import { lensCommand } from "./commands/lens.js";
-import { guidelineCommand, modeCommand } from "./commands/mode.js";
+import { modeCommand } from "./commands/mode.js";
 import {
   installCommand,
   uninstallCommand,
@@ -407,6 +408,11 @@ export const COMMANDS: readonly CommandSpec[] = [
         description:
           "Also run this lens's data-backed checks (architect, dev, qa, or a custom lens)",
       },
+      {
+        flags: "--deep",
+        description:
+          "Ask the agent for an independent second pass (always on for a high-risk change)",
+      },
       FAIL_ON_BAND_OPTION,
       LIMIT_OPTION,
       FORMAT_OPTION,
@@ -632,14 +638,64 @@ export const COMMANDS: readonly CommandSpec[] = [
       { flags: "--check <id>", description: "override: the check to overrule" },
       {
         flags: "--path <file>",
-        description: "override: the file the finding names",
+        description:
+          "A repo file: the one the finding names (lens override) or the one that holds the rule (guideline add)",
       },
       { flags: "--note <text>", description: "override: why it is fine" },
+      {
+        flags: "--addon-skill <name>",
+        description: "add: a skill the agent runs after Prism's review pass",
+      },
+      {
+        flags: "--addon-instructions <text>",
+        description:
+          "add: instructions the agent follows after Prism's review pass",
+      },
+      {
+        flags: "--addon-when <when>",
+        description: "add: always (default), risk:high, or lens:<id>",
+      },
     ],
     examples: [
       "prism lens show dev",
       'prism lens add perf --role "Checks hot paths" --focus "No new N+1" --checklist "No query in a loop" --trigger "slow query"',
       'prism lens override dev --check reuse_missed --path src/utils/formatDueDate.ts --note "intentionally differs"',
+    ],
+  },
+  {
+    name: "guideline",
+    group: "Memory",
+    summary:
+      "Save, list or remove repo guidelines that modes and reviews follow",
+    handler: guidelineCommand,
+    arguments: [
+      {
+        syntax: "[action]",
+        description: "list (default), add, or remove",
+      },
+      {
+        syntax: "[text...]",
+        description: "add: the guideline; remove: its number from list",
+      },
+    ],
+    options: [
+      {
+        flags: "--path <file>",
+        description:
+          "A repo file: the one the finding names (lens override) or the one that holds the rule (guideline add)",
+      },
+      {
+        flags: "--mode <mode>",
+        description:
+          "add: dev, qa, architect or review (repeatable; default all)",
+        repeatable: true,
+      },
+    ],
+    examples: [
+      'prism guideline add "Every public function gets a test" --mode qa',
+      "prism guideline add --path docs/style.md --mode dev",
+      "prism guideline list",
+      "prism guideline remove 1",
     ],
   },
   {
@@ -706,27 +762,6 @@ export const COMMANDS: readonly CommandSpec[] = [
       "prism mode qa",
       "prism mode architect keep the public API",
       "prism mode off",
-    ],
-  },
-  {
-    name: "guideline",
-    group: "Memory",
-    summary:
-      "Save a rule this repository follows (text, or a file that holds it) for reviews to check",
-    handler: guidelineCommand,
-    arguments: [
-      { syntax: "<text-or-path...>", description: "The rule, or a repo path" },
-    ],
-    options: [
-      {
-        flags: "--mode <mode>",
-        description: "Only for this mode: dev, qa or architect (repeatable)",
-        repeatable: true,
-      },
-    ],
-    examples: [
-      'prism guideline "money is integer cents"',
-      "prism guideline docs/STYLE.md --mode dev",
     ],
   },
   {

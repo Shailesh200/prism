@@ -6,6 +6,7 @@
  *   prism lens show <id>
  *   prism lens add <id> [--name …] [--role …] [--focus …] [--checklist …] [--checks …] [--trigger …]
  *                  [--evidence …] [--trigger "<phrase>"]…
+ *                  [--addon-skill <name>] [--addon-instructions "…"] [--addon-when always|risk:high|lens:<id>]
  *   prism lens remove <id>
  *   prism lens override <id> --check <check> --path <file> --note "…"
  */
@@ -17,6 +18,7 @@ import {
   ok,
   PrismErrorCode,
   prismError,
+  ReviewAddonSchema,
   type LensDefinition,
   type LensEvidence,
 } from "@repo-prism/shared";
@@ -33,7 +35,7 @@ import { renderHeading } from "../output.js";
 import type { CommandContext, CommandHandler } from "../runtime.js";
 
 const USAGE =
-  'Usage: prism lens list | show <id> | add <id> [--name "…"] [--role "…"] [--focus "…"] [--checklist "…"] [--checks a,b] [--evidence a,b] [--trigger "phrase"]… | remove <id> | override <id> --check <check> --path <file> --note "…"';
+  'Usage: prism lens list | show <id> | add <id> [--name "…"] [--role "…"] [--focus "…"] [--checklist "…"] [--checks a,b] [--evidence a,b] [--trigger "phrase"]… [--addon-skill name] [--addon-instructions "…"] [--addon-when when] | remove <id> | override <id> --check <check> --path <file> --note "…"';
 
 const usage = (message = USAGE) =>
   err(prismError(PrismErrorCode.VALIDATION, message));
@@ -77,6 +79,10 @@ function renderLens(lens: LensDefinition): string {
     ...(lens.overrules.length > 0
       ? [`  overrules: ${lens.overrules.length}`]
       : []),
+    ...(lens.addons ?? []).map(
+      (addon) =>
+        `  after review (${addon.when}): ${[addon.skill ? `skill ${addon.skill}` : "", addon.instructions ?? ""].filter(Boolean).join(" — ")}`,
+    ),
   ].join("\n");
 }
 
@@ -160,6 +166,23 @@ export const lensCommand: CommandHandler = async (context) => {
         `Unknown evidence ${unknownEvidence.join(", ")}. Valid evidence: ${LENS_EVIDENCE.join(", ")}.`,
       );
     }
+    const addonSkill = context.args.option("addonSkill");
+    const addonText = context.args.option("addonInstructions");
+    const addons =
+      addonSkill !== undefined || addonText !== undefined
+        ? ReviewAddonSchema.array().safeParse([
+            {
+              ...(addonSkill !== undefined ? { skill: addonSkill } : {}),
+              ...(addonText !== undefined ? { instructions: addonText } : {}),
+              when: context.args.option("addonWhen") ?? "always",
+            },
+          ])
+        : null;
+    if (addons && !addons.success) {
+      return usage(
+        `Review add-on refused: ${addons.error.issues[0]?.message}. --addon-when is always, risk:high, or lens:<id>.`,
+      );
+    }
     try {
       const views = await addCustomLens(root, {
         name,
@@ -171,6 +194,7 @@ export const lensCommand: CommandHandler = async (context) => {
           : ["blast"]) as LensEvidence[],
         triggers,
         checks,
+        ...(addons ? { addons: addons.data } : {}),
       });
       const added = views[views.length - 1]!.definition;
       return ok({

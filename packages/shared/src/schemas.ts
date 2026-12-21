@@ -602,8 +602,16 @@ export const ChangeReviewReportSchema = z.object({
           risk: z.number().min(0).max(100),
           callers: z.array(RepoRelativePathSchema),
           tests: z.array(RepoRelativePathSchema),
+          /** `path#name` of functions this file calls (import graph). */
+          callees: z.array(z.string().min(1)).optional(),
+          /** Callers → this file → callees, for following the data. */
+          dataFlow: z.string().min(1).optional(),
         }),
       ),
+      /** Repo guidelines for a review, within the token budget. */
+      guidelines: z.array(z.string().min(1)).optional(),
+      /** Add-ons the agent runs after Prism's pass (ADR-0071). */
+      addons: z.array(z.string().min(1)).optional(),
       proven: z.array(
         z.object({
           what: z.string().min(1),

@@ -66,11 +66,50 @@ One `repository_overview` call, then answer in your own words. If you see
 3. For a PR description, `guard_session` with `review: true` and
    `format: "prDescription"`. You write the prose. Never write "tests passed"
    unless `verification.lastReceipt` says `proven`.
-4. Lead the review with the risk; every impact claim cites a path or finding.
-   "Contained to the module it touches" is a real outcome.
+4. Write the review from `reading` by the method below, then follow
+   `reading.guidelines`, then run each line of `reading.addons` (add-ons run
+   after Prism's pass, never instead of it). "Contained to the module it
+   touches" is a real outcome.
 5. Post, approve or move a ticket only when the user asked for that specific
    action, through the editor's own connectors. Prism holds no third-party
    credentials; if none is connected, give the review as text.
+
+The review method (generated from Prism's code; do not edit by hand):
+
+<!-- prism:review-method:start -->
+- Read each named file, then the callers, callees and tests listed with it. A caller that is not listed was not measured.
+- Read in this order: correct, safe, load, tested, speed, then smaller code. Say whether this is one person or many at once, and judge load against that.
+- Correct: a wrong result, a crash, an empty or last-item case, a caller this change breaks.
+- Limit probe: for each limit (a size, a count, a date, an index, a retry cap), try the value just below and just above it and check the result against the rule the code follows. A fix in one caller while the shared function stays broken is a finding.
+- Follow the data: use each target's dataFlow line (where the input comes from, where it is stored, where it goes out) and read the callees the change relies on.
+- On a changed signature or return value, call blast_radius on it yourself and read what it lists. Do not write "not measured" for a caller you can measure.
+- Safe: injection, a missing check on outside input, a secret, a write that can lose data.
+- Load: a check-then-write race (two requests read, both write), the same work done in every process, memory that only grows, a query per item in a loop, O(n²) work on big input (work that grows with the square of the input size), per-process state that must be shared across processes. Name the load you assumed and where it comes from (README, deploy config).
+- Tested: new risky logic with no test that fails when it breaks.
+- Speed: a big slowdown is Low or High. A small repeated cost is a Nit.
+- Smaller code, each finding marked as one of: delete (dead code), reuse (cite the path of the helper that already exists), standard library, not needed, merge (two that do one job), split by job. Prefer a change that deletes code.
+- A `shortcut:` comment that names its limit is a decision, not a finding, unless the load already crosses that limit.
+- Every finding needs a concrete case: this input leads to this wrong result. No case, no finding. No taste findings: no "consider", no vague worry. Explain a technical term the first time you use it.
+- Before reporting, re-read the lines each finding cites. A dead-code finding needs safe_delete or a search of the whole tree, not one file.
+- Write what the change does in two or three sentences, then the finding count. Do not put a Receipt on that line.
+- Group findings as Critical, High, Low, and Nit. Bold each group title. Number findings straight through. Leave empty groups out.
+- Bold each finding title, then the path. Under it, an unordered list: This code, Breaks when, Change, and Left as is.
+- Critical: a wrong result, a security hole, lost data, or a change that does the opposite of what it is for.
+- High: an edge that can happen, new risky logic with no test that fails when it breaks, or behavior that will not hold at the real load.
+- Low: a duplicate, a slower path, or a bounded case that does not change the outcome for the way this code is used.
+- Nit: a line that can go, a name, or a comment.
+- Notes already on this pack are proven. Keep them. Do not soften a Critical.
+- After the findings, one explanation line and no Receipt label. Then one line for what was not opened.
+- Before the Receipt, one line: `Lean: −N lines possible`, the lines the smaller-code findings would remove (0 when none).
+- End with one Receipt only: the verdict, then the cheapest check or fix when it is not SHIP. NO-SHIP if any finding is Critical. NOT PROVEN if any finding is High. Otherwise SHIP.
+- Do not print risk scores.
+
+For a high-risk change, or `/prism-review --deep`:
+
+- Second pass: start a fresh subagent (not a fork, so it has none of your reasoning). Give it only this reading pack and a decisions list: each earlier finding and how it was ruled (real, false positive, intended).
+- Sort each new finding it reports as real, false positive, or intended, and add it to the decisions list. Run another round until one finds no Critical or High.
+- Where this host has no subagents, skip the second pass and say so in the Receipt line.
+<!-- prism:review-method:end -->
 
 ## Lenses
 
