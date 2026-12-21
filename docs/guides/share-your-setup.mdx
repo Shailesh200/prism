@@ -20,14 +20,10 @@ source: packages/shared/src/setup.ts; packages/core/src/setup.ts; packages/cli/s
 | `settings` | `strength`, `extraTools`, `tips` |
 | `hosts` | Which agents to write for: `claude`, `cursor`, `codex`, `opencode` |
 
-The file never holds the index, memories, review history, receipts, stats,
-lens facts, finding mutes, absolute paths or secrets. Export and apply both
-refuse a string that looks like a secret or a path on one machine, and name
-the field. An env value is always written as `${NAME}`: each person keeps the
-value in their own environment.
-
-Editors validate the file through its `$schema`,
-`https://www.prismhq.in/schema/setup-1.json`.
+It never holds the index, memories, review history, receipts, stats, lens
+facts, finding mutes, absolute paths or secrets: export and apply refuse such a
+string and name the field. Env values are written as `${NAME}`. Editors
+validate the file through its `$schema`.
 
 ## Export
 
@@ -36,11 +32,9 @@ prism setup export            # writes ./prism.setup.json
 prism setup export --out x.json
 ```
 
-Export reads your lenses and habits from `~/.prism`, your user config, and this
-repository's own MCP servers and hooks (`.mcp.json`, `.cursor/mcp.json`,
-`opencode.json`, `.claude/settings.json`). Prism's own entries are left out.
-Agents, guidelines, review and hosts are kept from the existing file: you
-write those by hand.
+Export reads your lenses, habits and user config, and this repository's own
+MCP servers and hooks (Prism's left out). Agents, guidelines, review and hosts
+you write by hand; export keeps them.
 
 ## Apply
 
@@ -57,23 +51,17 @@ Apply writes each agent's own files:
 - Codex: a block in `AGENTS.md`, a block in `.codex/config.toml`
 - opencode: `opencode.json` `mcp`, a block in `AGENTS.md`
 
-Lenses and habits are added to `~/.prism`. If you already have one with the
-same name, yours stays and apply prints the conflict. Running apply twice
-changes nothing. `prism setup status` and `prism doctor` show whether the file
-is applied here and which files differ from it.
+Lenses and habits are added to `~/.prism`; one you already have stays, and
+apply prints the conflict. A second apply changes nothing. `prism setup status`
+and `prism doctor` show drift.
 
 ## Trust
 
-MCP servers and hooks run commands on your machine. Apply lists every one of
-them and writes them only after you answer `y`, or with `--yes`. The approval
-is stored per repository in `~/.prism/workspaces/<key>/setup-trust.json` and
-covers exactly those commands: when a pull changes an MCP server or a hook,
-apply asks again. A change to text only (agent prompts, lenses, habits,
-guidelines) applies without asking.
-
-When a session starts in a repository whose file is new or changed since the
-last apply, Prism shows one line: "This repo has a Prism setup — run
-`/prism-setup apply`". It never applies anything by itself.
+MCP servers and hooks run commands. Apply lists each one and writes them only
+after you answer `y`, or with `--yes`. The approval, kept per repository in
+`~/.prism/workspaces/<key>/setup-trust.json`, covers exactly those commands:
+when one changes, apply asks again. Text changes apply without asking. A new
+or changed file gets one line at session start; Prism never applies by itself.
 
 ## Cloud and remote agents
 
@@ -91,18 +79,14 @@ Only use `--yes` where you already reviewed the file's commands.
 
 ## Parallel agents
 
-When two agents work on the same repository, in one checkout or in separate
-git worktrees, Prism's daemon keeps a list of which session expects or edited
-which files (loopback only, forgotten after 30 minutes without activity).
-`prepare_change` adds `otherSessions` when another live session holds a file in
-your pack, and `guard_session` adds it for files you changed that another
-session also changed.
+For agents on one repository (one checkout or several worktrees), the daemon
+tracks which session holds which files (loopback only, 30 minutes).
+`prepare_change` and `guard_session` add `otherSessions` when another live
+session holds or changed the same file.
 
 ## Handoff notes
 
-When a session stops, and before the host compacts the conversation, Prism
-writes `~/.prism/workspaces/<key>/handoff/<session>.md`: the changed files, the
-last verdict and what is unproven, the lens decisions, and the next step the
-receipt named. The next session in the repository gets one line pointing at
-it. `prism handoff` writes it on demand; `prism handoff --out <path>` writes it
-where you choose, for a teammate.
+At stop and before compaction Prism writes
+`~/.prism/workspaces/<key>/handoff/<session>.md`: changed files, the verdict and
+what is unproven, decisions, next steps. The next session gets one line
+pointing at it. `prism handoff --out <path>` writes it for a teammate.
