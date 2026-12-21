@@ -4911,7 +4911,7 @@ var LensDefinitionSchema = exports_external.object({
       exports_external.object({
         check: LensCheckIdSchema,
         fingerprint: exports_external.string().min(1),
-        note: exports_external.string().min(1).max(500),
+        note: exports_external.string().min(1),
         at: exports_external.string().datetime(),
       }),
     )
@@ -5862,6 +5862,39 @@ function markLiteSession(root, sessionId, env) {
   mkdirSync5(dirname3(path), { recursive: true });
   writeFileSync3(path, JSON.stringify([...list.slice(-50), sessionId]));
 }
+function unavailableCause(reason) {
+  if (reason.includes("did not answer in time")) return "timeout";
+  if (reason.includes("another build")) return "build-mismatch";
+  if (reason.includes("not reachable")) return "unreachable";
+  if (
+    reason.includes("not running") ||
+    reason.includes("no daemon") ||
+    reason.includes("daemon is off") ||
+    reason.includes("did not start")
+  )
+    return "no-daemon";
+  return "server-error";
+}
+var INDEX_UPDATING_NOTE = "index still updating, files skipped";
+var INDEX_UPDATING_EVERY_MS = 5 * 60000;
+function updatingNoteDue(root, env, nowMs) {
+  const path = join6(workspacePrismDir(root, env), "hooks", "updating.json");
+  let last = 0;
+  try {
+    last = Number(JSON.parse(readFileSync4(path, "utf8"))?.at) || 0;
+  } catch (error) {
+    if (error.code !== "ENOENT")
+      degraded("prompt.updating_note", error, root, env);
+  }
+  if (nowMs - last < INDEX_UPDATING_EVERY_MS && nowMs >= last) return false;
+  try {
+    mkdirSync5(dirname3(path), { recursive: true });
+    writeFileSync3(path, JSON.stringify({ at: nowMs }));
+  } catch (error) {
+    degraded("prompt.updating_note", error, root, env);
+  }
+  return true;
+}
 async function runPromptHook(input, options) {
   const env = options.env ?? process.env;
   const now = options.now ?? Date.now;
@@ -5961,18 +5994,34 @@ async function runPromptHook(input, options) {
     prompt,
     ...(sessionId ? { sessionId } : {}),
   };
-  const busy = (why) => {
-    say(why, why.startsWith("no time") ? "prompt.deadline" : "prompt.daemon");
-    return reply([lensText], `no file block (deadline)${lensReason}`, [
-      "files skipped (index busy)",
-    ]);
+  const busy = (why, event) => {
+    say(why, event);
+    const due = updatingNoteDue(root, env, now());
+    return reply(
+      [lensText],
+      `no file block (index updating)${lensReason}`,
+      due ? [INDEX_UPDATING_NOTE] : [],
+    );
   };
   const budget = limitMs - (now() - started);
   if (options.files.via === "daemon" && budget < 50)
-    return busy("no time left for the file block");
+    return busy("no time left for the file block", "prompt.deadline");
   const outcome = await options.files.call(request, budget);
-  if (outcome.kind === "unavailable")
-    return busy(`deadline (${outcome.reason})`);
+  if (outcome.kind === "unavailable") {
+    const cause = unavailableCause(outcome.reason);
+    if (cause === "timeout")
+      return busy(`deadline (${outcome.reason})`, "prompt.daemon");
+    say(
+      `no file block: ${cause} (${outcome.reason})`,
+      `prompt.${cause.replace("-", "_")}`,
+    );
+    try {
+      await options.files.onUnavailable?.(cause);
+    } catch (error) {
+      degraded("prompt.daemon_repair", error, root, env);
+    }
+    return reply([lensText], `no file block (${cause})${lensReason}`);
+  }
   if (outcome.kind === "error") {
     const details = outcome.error.details;
     if (details?.reason === "language") {
@@ -5986,13 +6035,14 @@ async function runPromptHook(input, options) {
     return reply([lensText], `no file block${lensReason}`);
   }
   const answer = outcome.value;
+  if (answer.status === "indexing")
+    return busy("the daemon is still indexing", "prompt.indexing");
   const elapsed = now() - started;
-  if (elapsed > limitMs) {
-    say(`deadline (took ${elapsed}ms, over ${limitMs}ms)`, "prompt.deadline");
-    return reply([lensText], `no file block (deadline)${lensReason}`, [
-      "files skipped (index busy)",
-    ]);
-  }
+  if (elapsed > limitMs)
+    return busy(
+      `deadline (took ${elapsed}ms, over ${limitMs}ms)`,
+      "prompt.deadline",
+    );
   if (sessionId && answer.text) {
     try {
       rememberShown(sessionId, answer.shown ?? [], env);
@@ -6011,6 +6061,8 @@ async function runPromptHook(input, options) {
   );
 }
 export {
+  updatingNoteDue,
+  unavailableCause,
   sessionLens,
   runPromptHook,
   rememberShown,
@@ -6022,5 +6074,7 @@ export {
   UNSUPPORTED_LANGUAGE_NOTE,
   PROMPT_KINDS,
   MODE_SUGGESTIONS,
+  INDEX_UPDATING_NOTE,
+  INDEX_UPDATING_EVERY_MS,
   AUTO_PREPARE_MS,
 };

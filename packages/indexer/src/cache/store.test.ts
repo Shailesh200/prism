@@ -182,4 +182,72 @@ describe("saveSnapshot", () => {
     expect([...loadCachedFiles(db(), ROOT).keys()]).toEqual(["a.ts"]);
     expect([...loadCachedFiles(db(), "/other").keys()]).toEqual(["z.ts"]);
   });
+
+  it("a failure mid-save leaves the previous complete snapshot (M-101)", async () => {
+    const before = Array.from({ length: 120 }, (_, i) =>
+      file(`f${String(i).padStart(3, "0")}.ts`, "old"),
+    );
+    await saveSnapshot(db(), snapshot(before));
+    const next = {
+      ...snapshot([
+        ...before.slice(0, 100).map((f) => ({ ...f, contentHash: "new" })),
+        file("added.ts", "new"),
+      ]),
+      indexedAt: "2026-02-02T00:00:00.000Z",
+    };
+    // A second connection, as another process: it sees the previous
+    // snapshot while the save runs, and after it fails.
+    const other = await openIndexCache(dir);
+    if (!other.ok) throw new Error("second connection did not open");
+    const seenDuring: (string | undefined)[] = [];
+    await expect(
+      saveSnapshot(db(), next, {
+        afterChunk: (written) => {
+          seenDuring.push(loadCachedSnapshot(other.value.db, ROOT)?.indexedAt);
+          if (written >= 100) throw new Error("disk full");
+        },
+      }),
+    ).rejects.toThrow("disk full");
+    expect(seenDuring).toEqual([
+      "2026-01-01T00:00:00.000Z",
+      "2026-01-01T00:00:00.000Z",
+    ]);
+    for (const conn of [db(), other.value.db]) {
+      const loaded = loadCachedSnapshot(conn, ROOT);
+      expect(loaded?.indexedAt).toBe("2026-01-01T00:00:00.000Z");
+      expect(loaded?.files).toHaveLength(120);
+      expect(new Set(loaded?.files.map((f) => f.contentHash))).toEqual(
+        new Set(["old"]),
+      );
+    }
+    other.value.close();
+    // The connection is usable again: the next save lands whole.
+    await saveSnapshot(db(), next);
+    expect(loadCachedSnapshot(db(), ROOT)?.indexedAt).toBe(
+      "2026-02-02T00:00:00.000Z",
+    );
+    expect(loadCachedSnapshot(db(), ROOT)?.files).toHaveLength(101);
+  });
+
+  it("a connection closed mid-save (a crash) keeps the previous snapshot", async () => {
+    await saveSnapshot(db(), snapshot([file("a.ts", "old")]));
+    const crashing = await openIndexCache(dir);
+    if (!crashing.ok) throw new Error("did not open");
+    const files = Array.from({ length: 80 }, (_, i) => file(`n${i}.ts`, "new"));
+    await expect(
+      saveSnapshot(
+        crashing.value.db,
+        { ...snapshot(files), indexedAt: "2026-03-03T00:00:00.000Z" },
+        {
+          afterChunk: () => {
+            // The process dies: no COMMIT, no ROLLBACK, the handle just goes.
+            crashing.value.close();
+          },
+        },
+      ),
+    ).rejects.toThrow();
+    const loaded = loadCachedSnapshot(db(), ROOT);
+    expect(loaded?.indexedAt).toBe("2026-01-01T00:00:00.000Z");
+    expect(loaded?.files.map((f) => f.path)).toEqual(["a.ts"]);
+  });
 });

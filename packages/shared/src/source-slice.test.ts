@@ -17,6 +17,22 @@ describe("source-slice (P2)", () => {
     expect(lineAtOffset("a\nb\nc", 4)).toBe(3);
   });
 
+  it("lineAtOffset matches a plain newline count across texts and offsets", () => {
+    const texts = ["", "\n\n", "x\ny\n\nz", "no newline", "a\r\nb\r\nc\n"];
+    for (const round of [0, 1])
+      for (const text of texts)
+        for (let offset = -1; offset <= text.length + 1; offset += 1) {
+          const end = Math.min(Math.max(0, offset), text.length);
+          const want = text.slice(0, end).split("\n").length;
+          expect([round, text, offset, lineAtOffset(text, offset)]).toEqual([
+            round,
+            text,
+            offset,
+            want,
+          ]);
+        }
+  });
+
   it("signatureLine is one clipped line without trailing brace", () => {
     const sig = signatureLine(src, 0, src.length);
     expect(sig).toBe("export function foo(a: number): number");

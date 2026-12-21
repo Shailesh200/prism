@@ -207,6 +207,44 @@ describe("buildChangeReceipt", () => {
     ).toBe("caused");
   });
 
+  it("M-101: a check that fails on the baseline too is not blamed when its output differs only in paths", async () => {
+    const fixture = await repo();
+    await fixture.write(
+      "src/money.ts",
+      "export function formatMoney(n: number): string { return `USD ${n}`; }\n",
+    );
+    const workspace = await open(fixture.root);
+    // An unparsed runner whose output names the folder it ran in: the live
+    // tree and the baseline copy never print the same text.
+    const { run } = treeRunner(fixture.root, (step, _money, cwd) =>
+      step.name === "typecheck"
+        ? `moon: task failed in ${cwd}/packages/other (unrelated)`
+        : null,
+    );
+    const receipt = await buildChangeReceipt(workspace, { run });
+    expect(receipt.ok).toBe(true);
+    if (!receipt.ok) return;
+    expect(
+      receipt.value.checks.find((c) => c.name === "typecheck")?.cause,
+    ).toBe("already-failing");
+    expect(receipt.value.verdict).not.toBe("failed");
+  });
+
+  it("M-101: a docs-only change runs no code checks and is never NO-SHIP from them", async () => {
+    const fixture = await repo();
+    await fixture.write("plans/milestones/M-1.md", "# plan\n");
+    await fixture.write("docs/shot.png", "png");
+    const workspace = await open(fixture.root);
+    const { run, steps } = recordingRunner(() => "error: typecheck broke");
+    const receipt = await buildChangeReceipt(workspace, { run });
+    expect(receipt.ok).toBe(true);
+    if (!receipt.ok) return;
+    expect(steps).toEqual([]);
+    expect(receipt.value.checks).toEqual([]);
+    expect(receipt.value.verdict).not.toBe("failed");
+    expect(renderReceipt(receipt.value)).not.toMatch(/NO-SHIP/);
+  });
+
   it("runs the baseline in a copy and leaves the working tree as it was", async () => {
     const fixture = await repo();
     const edited =
