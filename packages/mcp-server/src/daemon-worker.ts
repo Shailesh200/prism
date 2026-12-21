@@ -10,7 +10,9 @@ import { openCachedRepository } from "@repo-prism/core";
 import { refreshHookSnapshot } from "./safety/snapshot.js";
 
 export type WorkerJob = "hook-snapshot" | "repo-map";
-export type WorkerReply = { readonly ok: true } | { readonly ok: false; readonly reason: string };
+export type WorkerReply =
+  | { readonly ok: true }
+  | { readonly ok: false; readonly reason: string };
 
 const { root, job, syntheticMs } = workerData as {
   root: string;

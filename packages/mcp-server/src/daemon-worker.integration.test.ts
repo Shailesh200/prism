@@ -11,7 +11,8 @@ const { inWorker } = (await import(
 
 const dirs: string[] = [];
 afterEach(async () => {
-  for (const dir of dirs.splice(0)) await rm(dir, { recursive: true, force: true });
+  for (const dir of dirs.splice(0))
+    await rm(dir, { recursive: true, force: true });
 });
 
 async function indexedRepo(): Promise<string> {
@@ -53,7 +54,10 @@ describe("after-index worker (M-101)", () => {
   it("PRISM_INDEX_WORKER=0 keeps the work on the caller's thread", async () => {
     const root = await indexedRepo();
     expect(
-      await inWorker(root, "repo-map", { ...process.env, PRISM_INDEX_WORKER: "0" }),
+      await inWorker(root, "repo-map", {
+        ...process.env,
+        PRISM_INDEX_WORKER: "0",
+      }),
     ).toBe(false);
   });
 });
