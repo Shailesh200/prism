@@ -22,7 +22,11 @@ import { fileURLToPath } from "node:url";
 import {
   claudeHooks,
   claudeManifest,
+  claudeMarketplace,
+  claudeRepoManifest,
+  codexManifest,
   cursorManifest,
+  geminiExtension,
   devClaudeHooks,
   devMcpConfig,
   mcpConfig,
@@ -71,6 +75,7 @@ const staging = `${out}.staging-${process.pid}`;
 rmSync(staging, { recursive: true, force: true });
 mkdirSync(join(staging, ".cursor-plugin"), { recursive: true });
 mkdirSync(join(staging, ".claude-plugin"), { recursive: true });
+mkdirSync(join(staging, ".codex-plugin"), { recursive: true });
 
 const json = (value: unknown): string =>
   `${JSON.stringify(value, undefined, 2)}\n`;
@@ -82,6 +87,19 @@ writeFileSync(
 writeFileSync(
   join(staging, ".claude-plugin", "plugin.json"),
   json(claudeManifest(def)),
+);
+// A built pack is its own marketplace: `/plugin marketplace add <pack>`.
+writeFileSync(
+  join(staging, ".claude-plugin", "marketplace.json"),
+  json(claudeMarketplace(def, "./")),
+);
+writeFileSync(
+  join(staging, ".codex-plugin", "plugin.json"),
+  json(codexManifest(def)),
+);
+writeFileSync(
+  join(staging, "gemini-extension.json"),
+  json(geminiExtension(def)),
 );
 const devNode = process.env.PRISM_DEV_NODE?.trim() ?? "";
 const devBin = process.env.PRISM_MCP_BIN?.trim() ?? "";
@@ -113,6 +131,8 @@ for (const file of [
   "classify-prompt.mjs",
   "prompt-hook.mjs",
   "hook-config.mjs",
+  "tips.mjs",
+  "update-check.mjs",
   "prism-rules.md",
 ]) {
   cpSync(join(root, "hooks", file), join(staging, "hooks", file));
@@ -121,6 +141,24 @@ writeFileSync(
   join(staging, "hooks", "hooks.json"),
   json(devTarget ? devClaudeHooks(devTarget) : claudeHooks()),
 );
+
+// The committed plugin `/plugin marketplace add Shailesh200/prism` installs.
+// Version-free, so a release does not change it; pack.test.ts checks it.
+if (!devTarget) {
+  const write = (path: string, value: unknown) => {
+    const text = json(value);
+    if (!existsSync(path) || readFileSync(path, "utf8") !== text)
+      writeFileSync(path, text);
+  };
+  mkdirSync(join(root, ".claude-plugin"), { recursive: true });
+  write(join(root, ".claude-plugin", "plugin.json"), claudeRepoManifest(def));
+  write(join(root, ".mcp.json"), mcpConfig());
+  write(join(root, "hooks", "hooks.json"), claudeHooks());
+  write(
+    join(root, "..", "..", ".claude-plugin", "marketplace.json"),
+    claudeMarketplace(def, "./packages/plugin"),
+  );
+}
 
 const previous = `${out}.old-${process.pid}`;
 if (existsSync(out)) renameSync(out, previous);

@@ -1,20 +1,21 @@
 /**
  * `prism install | uninstall | upgrade` (plan §2.1, §3.1a, §3.3).
  *
- *   prism install <claude|cursor|codex|opencode|all> [--project|--user] [--local <checkout>]
+ *   prism install <host|all> [--project|--user] [--local <checkout>]
  *   prism uninstall [--purge]
  *   prism upgrade
  *
  * The server and plugin pack come from one of two places. `install` never
- * runs `npx` or fetches packages. `upgrade` of an npm install downloads
- * `@prismapp/cli` first, then re-links:
+ * runs `npx` or fetches packages. `upgrade` of a published install downloads
+ * `@prismapp/cli` first with the package manager that owns it (npm, bun,
+ * pnpm or Volta), then re-links:
  * - a built checkout: `--local <checkout>`, or the checkout this CLI runs
  *   from (development);
  * - the `@repo-prism/mcp-server` and `@repo-prism/plugin` packages bundled
  *   inside this CLI (`npm i -g @prismapp/cli`).
  */
 import { spawnSync } from "node:child_process";
-import { existsSync, readFileSync, rmSync } from "node:fs";
+import { existsSync, readFileSync, realpathSync, rmSync } from "node:fs";
 import { homedir } from "node:os";
 import { dirname, join, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
@@ -52,14 +53,26 @@ import { wipe1x } from "../install/wipe.js";
 import type { CommandContext, CommandHandler } from "../runtime.js";
 import { wrap } from "../table.js";
 
-const USAGE =
-  "Usage: prism install <claude|cursor|codex|opencode|all> [--project|--user] [--local <checkout>]";
+const USAGE = `Usage: prism install <${INSTALL_HOSTS.join("|")}|all> [--project|--user] [--local <checkout>]`;
 
 export const HOST_NAMES: Record<InstallHost, string> = {
   claude: "Claude Code",
   cursor: "Cursor",
   codex: "Codex",
   opencode: "opencode",
+  "agents-md": "AGENTS.md",
+  gemini: "Gemini CLI",
+  qwen: "Qwen Code",
+  windsurf: "Windsurf (Devin Desktop)",
+  kiro: "Kiro",
+  copilot: "GitHub Copilot CLI",
+  vscode: "Copilot in VS Code",
+  cline: "Cline",
+  amp: "Amp",
+  droid: "Factory Droid",
+  zed: "Zed",
+  kilo: "Kilo Code",
+  goose: "Goose",
 };
 
 /** Codex is only set up where it is configured (`~/.codex` exists). */
@@ -68,7 +81,9 @@ function hostAvailable(host: InstallHost, home: string): boolean {
 }
 
 /** Hosts whose official path is the rule line, so `receipt` is on by default (§5.10). */
-const RECEIPT_HOSTS: readonly InstallHost[] = ["cursor", "codex", "opencode"];
+const RECEIPT_HOSTS: readonly InstallHost[] = INSTALL_HOSTS.filter(
+  (host) => host !== "claude",
+);
 
 function versionAt(packageDir: string): string {
   const path = join(packageDir, "package.json");
@@ -174,7 +189,9 @@ export function layoutLabel(layout: SourceLayout): string {
 }
 
 function hostsFrom(arg: string | undefined): InstallHost[] | undefined {
-  if (arg === "all") return [...INSTALL_HOSTS];
+  // `all` is every agent; the AGENTS.md block is asked for by name.
+  if (arg === "all")
+    return INSTALL_HOSTS.filter((host) => host !== "agents-md");
   return INSTALL_HOSTS.includes(arg as InstallHost)
     ? [arg as InstallHost]
     : undefined;
@@ -251,7 +268,7 @@ export async function runInstall(run: InstallRun) {
     enableReceipt(run.env)
   )
     notes.push(
-      "Enabled the `receipt` MCP tool (extraTools) for the Cursor/Codex/opencode rule path.",
+      "Enabled the `receipt` MCP tool (extraTools) for the hosts that follow the prepare/receipt rule.",
     );
   const key = (file: InstallFile) =>
     `${file.kind}:${file.path}:${"key" in file ? file.key.join(".") : ""}`;
@@ -274,7 +291,7 @@ export async function runInstall(run: InstallRun) {
     root: run.root,
     ...(run.layout.source ? { source: run.layout.source } : {}),
     files: [...merged.values()].map((file) =>
-      file.kind === "json-key" ? { ...file, key: [...file.key] } : file,
+      "key" in file ? { ...file, key: [...file.key] } : file,
     ),
   };
   if (installed.length > 0) writeInstallRecord(record, run.env);
@@ -396,37 +413,104 @@ export type PublishedCliDownload = {
   readonly stderr: string;
 };
 
-/** `npm install -g @prismapp/cli@latest`. A checkout upgrade does not call this. */
+export type PackageManager = "npm" | "bun" | "pnpm" | "volta";
+
+/**
+ * The package manager that owns this global install, from where the CLI's
+ * files really are: Volta's and Bun's global folders, pnpm's global store,
+ * else npm.
+ */
+export function globalInstallManager(cliPath: string): PackageManager {
+  const path = cliPath.replaceAll("\\", "/");
+  if (/\/\.?volta\//i.test(path)) return "volta";
+  if (path.includes("/.bun/")) return "bun";
+  if (/\/pnpm\/|\/\.pnpm\//.test(path)) return "pnpm";
+  return "npm";
+}
+
+/** The exact command that installs the latest CLI with `manager`. */
+export function upgradeArgv(manager: PackageManager): readonly string[] {
+  const pkg = "@prismapp/cli@latest";
+  switch (manager) {
+    case "bun":
+      return ["bun", "add", "-g", pkg];
+    case "pnpm":
+      return ["pnpm", "add", "-g", pkg];
+    case "volta":
+      return ["volta", "install", pkg];
+    case "npm":
+      return ["npm", "install", "-g", pkg];
+  }
+}
+
+/**
+ * Install the latest `@prismapp/cli` with the package manager that owns this
+ * install. A checkout upgrade does not call this. Permission denied: the
+ * error names the exact command to run.
+ */
 export function downloadPublishedCli(
-  run: () => PublishedCliDownload = npmInstallPublishedCli,
+  run: (argv: readonly string[]) => PublishedCliDownload = runPackageManager,
+  manager: PackageManager = globalInstallManager(realCliRoot()),
 ): Result<void, PrismError> {
-  const result = run();
+  const argv = upgradeArgv(manager);
+  const result = run(argv);
   if (result.status === 0) return ok(undefined);
+  const output = `${result.stderr}\n${result.stdout}`;
+  if (/\bEACCES\b|permission denied/i.test(output)) {
+    const command = argv.join(" ");
+    return err(
+      prismError(
+        PrismErrorCode.IO_ERROR,
+        `No permission to update the global install. Run this yourself, then \`prism upgrade\` again: ${manager === "npm" || manager === "pnpm" ? `sudo ${command}` : command}`,
+      ),
+    );
+  }
   const detail =
-    `${result.stderr}\n${result.stdout}`
-      .trim()
-      .split("\n")
-      .filter(Boolean)
-      .pop() ?? "npm failed";
+    output.trim().split("\n").filter(Boolean).pop() ?? `${manager} failed`;
   return err(
     prismError(
       PrismErrorCode.IO_ERROR,
-      `Could not download the latest Prism (@prismapp/cli). ${detail}`,
+      `Could not download the latest Prism (@prismapp/cli) with ${manager}. ${detail}`,
     ),
   );
 }
 
-function npmInstallPublishedCli(): PublishedCliDownload {
+function realCliRoot(): string {
+  try {
+    return realpathSync(cliPackageRoot());
+  } catch {
+    return cliPackageRoot();
+  }
+}
+
+function runPackageManager(argv: readonly string[]): PublishedCliDownload {
+  const [command = "npm", ...args] = argv;
   const result = spawnSync(
-    process.platform === "win32" ? "npm.cmd" : "npm",
-    ["install", "-g", "@prismapp/cli@latest"],
+    process.platform === "win32" ? `${command}.cmd` : command,
+    args,
     { encoding: "utf8", timeout: 180_000 },
   );
   return {
     status: result.status,
     stdout: result.stdout ?? "",
-    stderr: result.stderr ?? "",
+    stderr: result.stderr ?? (result.error ? result.error.message : ""),
   };
+}
+
+/**
+ * Download, then find the server and plugin again: the new files are where
+ * the package manager put them, which `resolveLayout` reads fresh.
+ */
+export function downloadAndResolve(
+  download: () => Result<void, PrismError> = downloadPublishedCli,
+  resolveLayout: () => SourceLayout | string = packageLayout,
+): Result<SourceLayout, PrismError> {
+  const downloaded = download();
+  if (!downloaded.ok) return downloaded;
+  const again = resolveLayout();
+  return typeof again === "string"
+    ? err(prismError(PrismErrorCode.NOT_FOUND, again))
+    : ok(again);
 }
 
 export const upgradeCommand: CommandHandler = async () => {
@@ -446,12 +530,9 @@ export const upgradeCommand: CommandHandler = async () => {
   if (typeof layout === "string")
     return err(prismError(PrismErrorCode.NOT_FOUND, layout));
   if (!layout.source) {
-    const downloaded = downloadPublishedCli();
-    if (!downloaded.ok) return downloaded;
-    const again = packageLayout();
-    if (typeof again === "string")
-      return err(prismError(PrismErrorCode.NOT_FOUND, again));
-    layout = again;
+    const again = downloadAndResolve();
+    if (!again.ok) return again;
+    layout = again.value;
   }
   const hosts = record.hosts.filter((host): host is InstallHost =>
     INSTALL_HOSTS.includes(host as InstallHost),

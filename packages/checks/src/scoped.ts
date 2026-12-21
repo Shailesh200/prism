@@ -22,7 +22,19 @@ import {
   type FailureSignature,
 } from "./failure-signature.js";
 
-export type TestRunnerId = "vitest" | "jest" | "bun";
+export type TestRunnerId =
+  | "vitest"
+  | "jest"
+  | "bun"
+  // Other stacks, scoped by `resolveStackChecks` (stacks.ts, M-108 C5).
+  | "pytest"
+  | "go"
+  | "cargo"
+  | "junit-maven"
+  | "junit-gradle"
+  | "dotnet"
+  | "rspec"
+  | "phpunit";
 
 /** A runner Prism can point at specific files. */
 export type DetectedTestRunner = {
@@ -178,7 +190,13 @@ export async function resolveScopedPlan(
 
 export type CheckStepResult = {
   readonly name: string;
-  readonly status: "passed" | "failed" | "absent" | "interrupted" | "timeout";
+  readonly status:
+    | "passed"
+    | "failed"
+    | "absent"
+    | "interrupted"
+    | "timeout"
+    | "skipped";
   /** One chat-safe line for failures. */
   readonly detail: string;
   readonly durationMs: number;

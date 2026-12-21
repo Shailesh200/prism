@@ -343,6 +343,12 @@ export function extractPathLikeTokens(cmd: string): string[] {
     const t = m[1]?.replace(/[,)]$/, "");
     if (t && t.length >= 3) tokens.push(t);
   }
+  // Bare script names (`bash deploy.sh`, `python tools/gen.py`); M-109.
+  for (const m of cmd.matchAll(
+    /(?:^|[\s"'`=])([\w.-]+(?:\/[\w.-]+)*\.(?:sh|bash|py|rb|pl|ps1|mjs|cjs|js|ts))(?=$|[\s"'`;|&)])/g,
+  )) {
+    if (m[1]) tokens.push(m[1]);
+  }
   // Bare globs like **/*.ts in quotes
   for (const m of cmd.matchAll(/['"`]([^'"`]*\*[^'"`]*)['"`]/g)) {
     if (m[1] && m[1].includes("/") && m[1].length >= 3) tokens.push(m[1]);

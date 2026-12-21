@@ -18,6 +18,7 @@ import {
   clampGraphBudget,
   err,
   fitGraphAnswer,
+  withParseConfidence,
   ok,
   prismError,
   symbolSlice,
@@ -597,5 +598,13 @@ export async function runGraphQuery(
               : filter(workspace, query);
   const draft = await run;
   if (!draft.ok) return draft;
-  return ok(fitGraphAnswer(draft.value, capped));
+  const index = workspace.getIndex();
+  const stamped = index.ok
+    ? withParseConfidence(
+        draft.value,
+        index.value.files,
+        draft.value.nodes.map((n) => n.path),
+      )
+    : draft.value;
+  return ok(fitGraphAnswer(stamped, capped));
 }

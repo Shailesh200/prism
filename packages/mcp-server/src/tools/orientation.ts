@@ -4,8 +4,10 @@
  */
 
 import { access } from "node:fs/promises";
-import { ok } from "@repo-prism/shared";
+import { ok, unusedTools } from "@repo-prism/shared";
+import { readEventLines } from "@repo-prism/shared/events";
 import { workspaceCacheDir } from "@repo-prism/shared/prism-home";
+import { featureSuggestions } from "@repo-prism/shared/tips";
 import { z } from "zod";
 import { boundList, limitInput } from "../limits.js";
 import { toWorkspaceRelative } from "../paths.js";
@@ -113,9 +115,9 @@ export const capabilities = defineTool({
   name: "capabilities",
   title: "Capabilities",
   description:
-    "List every Core analysis capability with availability and a reason when unavailable. Use this to tell 'not supported by this build' apart from a real failure.",
+    "List every Core analysis capability with availability and a reason when unavailable. Use this to tell 'not supported by this build' apart from a real failure. `setup` (once indexed): detected languages with parse confidence (parsed or text), package manager, test runners and the check commands receipt runs. `suggestions`: up to three Prism features this user has not used yet (from the local event log).",
   inputSchema: {},
-  async call({ workspace }) {
+  async call({ workspace, env }) {
     const status = workspace.status();
     const caps = status.capabilities;
     const coreEntries = (
@@ -131,9 +133,21 @@ export const capabilities = defineTool({
           }),
     }));
 
+    // Auto-configure (M-109): what was detected and will be used, no config.
+    const setup = await workspace.getSetupReport();
     return ok({
       capabilities: coreEntries,
+      ...(setup.ok ? { setup: setup.value } : {}),
+      suggestions: featureSuggestions(env),
     });
+  },
+  // M-105: tools this repository has not called in 30 days. A suggestion for
+  // `prism tools disable`; nothing is turned off here.
+  async present(value, _args, { workspaceRoot, env, tools }) {
+    const unused = unusedTools(readEventLines(env).lines, workspaceRoot).filter(
+      (name) => tools.has(name),
+    );
+    return { ...(value as object), unusedTools: unused };
   },
 });
 

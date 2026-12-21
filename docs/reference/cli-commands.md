@@ -24,11 +24,11 @@ prism start
 
 ### `prism install <client>`
 
-Connect Prism to Claude Code, Cursor, Codex or opencode (MCP server, hooks, skills, rule line)
+Connect Prism to a coding agent (MCP server, rule line, and hooks and skills where the agent has them)
 
 | Argument | Meaning |
 |---|---|
-| `<client>` | claude, cursor, codex, opencode, or all |
+| `<client>` | claude, cursor, codex, opencode, gemini, qwen, windsurf, kiro, copilot, vscode, cline, amp, droid, zed, kilo, goose, agents-md, or all |
 
 | Option | Meaning |
 |---|---|
@@ -42,6 +42,10 @@ prism install claude
 
 ```bash
 prism install cursor --project
+```
+
+```bash
+prism install agents-md
 ```
 
 ```bash
@@ -86,16 +90,24 @@ What this repository is: DNA, stack and landmarks
 prism overview --json | jq '.data.dna.frameworks'
 ```
 
-### `prism explain <path>`
+### `prism explain [path]`
 
-What a file or folder is for, and who owns it
+What a file or folder is for, or where a stack trace points
 
 | Argument | Meaning |
 |---|---|
-| `<path>` | File or folder to explain |
+| `[path]` | File or folder to explain |
+
+| Option | Meaning |
+|---|---|
+| `--trace <file>` | Map a stack trace or CI log (a file, or - for stdin) to files, symbols and recent commits |
 
 ```bash
 prism explain src/server
+```
+
+```bash
+pbpaste | prism explain --trace -
 ```
 
 ### `prism explore <target>`
@@ -215,6 +227,7 @@ Risk of the working tree, the files you name, or a GitHub pull request
 |---|---|
 | `--base <rev>` | Diff against a git revision |
 | `--lens <name>` | Also run this lens's data-backed checks (architect, dev, qa, or a custom lens) |
+| `--deep` | Ask the agent for an independent second pass (always on for a high-risk change) |
 | `--fail-on <band>` | Exit 1 when the risk is at or above this band: low, mid, high |
 | `--limit <n>` | Maximum rows to print (default 50) |
 | `--format <fmt>` | Machine output format: sarif (GitHub code scanning) |
@@ -314,6 +327,19 @@ prism receipts --last
 prism receipts show 1 --as markdown > receipt.md
 ```
 
+### `prism review-comments <action> <file>`
+
+Import exported pull-request review comments and keep repeated ones as lens facts
+
+| Argument | Meaning |
+|---|---|
+| `<action>` | import |
+| `<file>` | JSON from gh api repos/{owner}/{repo}/pulls/{n}/comments (Prism makes no network call) |
+
+```bash
+prism review-comments import comments.json
+```
+
 ### `prism lens [action] [target]`
 
 List, show, add or remove review lenses (shared by every repository), or overrule a lens check
@@ -333,8 +359,11 @@ List, show, add or remove review lenses (shared by every repository), or overrul
 | `--evidence <ids>` | add: Prism reads it uses, comma-separated (repeatable) |
 | `--trigger <phrase>` | add: a phrase that chooses this lens (repeatable) |
 | `--check <id>` | override: the check to overrule |
-| `--path <file>` | override: the file the finding names |
+| `--path <file>` | A repo file: the one the finding names (lens override) or the one that holds the rule (guideline add) |
 | `--note <text>` | override: why it is fine |
+| `--addon-skill <name>` | add: a skill the agent runs after Prism's review pass |
+| `--addon-instructions <text>` | add: instructions the agent follows after Prism's review pass |
+| `--addon-when <when>` | add: always (default), risk:high, or lens:<id> |
 
 ```bash
 prism lens show dev
@@ -346,6 +375,31 @@ prism lens add perf --role "Checks hot paths" --focus "No new N+1" --checklist "
 
 ```bash
 prism lens override dev --check reuse_missed --path src/utils/formatDueDate.ts --note "intentionally differs"
+```
+
+### `prism mode [mode] [guideline...]`
+
+Set the agent session's sticky mode: dev (write code), qa (test first, then bugs), architect (plan), or off
+
+| Argument | Meaning |
+|---|---|
+| `[mode]` | dev, qa, architect or off; omit to show the mode |
+| `[guideline...]` | A one-off rule for this session |
+
+| Option | Meaning |
+|---|---|
+| `--session <id>` | The agent session to set (default: the one active last in this repository) |
+
+```bash
+prism mode qa
+```
+
+```bash
+prism mode architect keep the public API
+```
+
+```bash
+prism mode off
 ```
 
 ## Inspect structure
@@ -435,6 +489,36 @@ prism route src/cli.ts src/output.ts
 ```
 
 ## Memory
+
+### `prism guideline [action] [text...]`
+
+Save, list or remove repo guidelines that modes and reviews follow
+
+| Argument | Meaning |
+|---|---|
+| `[action]` | list (default), add, or remove |
+| `[text...]` | add: the guideline; remove: its number from list |
+
+| Option | Meaning |
+|---|---|
+| `--path <file>` | A repo file: the one the finding names (lens override) or the one that holds the rule (guideline add) |
+| `--mode <mode>` | add: dev, qa, architect or review (repeatable; default all) |
+
+```bash
+prism guideline add "Every public function gets a test" --mode qa
+```
+
+```bash
+prism guideline add --path docs/style.md --mode dev
+```
+
+```bash
+prism guideline list
+```
+
+```bash
+prism guideline remove 1
+```
 
 ### `prism habit [action] [name]`
 
@@ -579,6 +663,47 @@ prism stats
 
 ```bash
 prism stats --since 1d
+```
+
+### `prism tools [action] [names...]`
+
+List the MCP tools, see which this repo has not used in 30 days, and turn tools off or on
+
+| Argument | Meaning |
+|---|---|
+| `[action]` | list (default), disable, or enable |
+| `[names...]` | disable/enable: tool names |
+
+```bash
+prism tools
+```
+
+```bash
+prism tools disable knowledge_graph
+```
+
+```bash
+prism tools enable knowledge_graph
+```
+
+### `prism bench <suite>`
+
+Measure your AI setup against a baseline on seeded tasks (costs model tokens; asks first)
+
+| Argument | Meaning |
+|---|---|
+| `<suite>` | setup |
+
+| Option | Meaning |
+|---|---|
+| `--dry-run` | Print the plan and estimate; call no model |
+
+```bash
+prism bench setup --dry-run
+```
+
+```bash
+prism bench setup --yes
 ```
 
 ### `prism data prune`

@@ -118,6 +118,13 @@ export function proofLine(proof: ReceiptProof): string {
   return `run: ${proof.command}${meta ? ` (${meta})` : ""} → proves ${proves}${more}`;
 }
 
+/** Checks that applied but did not run, each with its reason (M-108 C5). */
+function notRunChecks(receipt: ChangeReceipt): ChangeReceipt["checks"] {
+  return receipt.checks.filter(
+    (c) => c.status === "skipped" || c.status === "absent",
+  );
+}
+
 /** `where — what → fix (risk)`: one line, every field (P18). */
 function findingLine(f: Finding): string {
   return `${f.where} — ${f.what} → ${f.fix} (${f.riskIfSkipped} risk)`;
@@ -155,6 +162,9 @@ export function renderReceipt(
   }
   for (const check of receipt.checks.filter((c) => c.status === "timeout")) {
     lines.push(`${pad("Timed out")} ${check.name} — ${check.detail}`);
+  }
+  for (const check of notRunChecks(receipt)) {
+    lines.push(`${pad("Skipped")} ${check.name} — ${check.detail}`);
   }
   for (const f of receiptFindings(receipt).slice(0, 4)) {
     lines.push(`${pad("Finding")} ${findingLine(f)}`);
@@ -207,6 +217,9 @@ export function renderReceiptMarkdown(receipt: ChangeReceipt): string {
     lines.push(
       `| Already failing | \`${cell(check.name)}\` — ${cell(check.detail)} |`,
     );
+  }
+  for (const check of notRunChecks(receipt)) {
+    lines.push(`| Skipped | \`${cell(check.name)}\` — ${cell(check.detail)} |`);
   }
   for (const f of receiptFindings(receipt).slice(0, 6)) {
     lines.push(`| Finding | ${cell(findingLine(f))} |`);

@@ -18,6 +18,7 @@ import {
   firstAnswerCap,
   firstAnswerText,
   PARTIAL_LINE,
+  setupLines,
   TRY_LINE,
 } from "./start.js";
 
@@ -57,6 +58,49 @@ describe("prism start (P19)", () => {
     });
     expect(text).toContain(PARTIAL_LINE);
     expect(text).toContain(TRY_LINE);
+  });
+
+  it("M-109 prints what it detected and will use, with parse confidence", () => {
+    const setup = {
+      languages: [
+        {
+          language: "TypeScript/JavaScript",
+          files: 40,
+          confidence: "parsed" as const,
+        },
+        { language: "Python", files: 3, confidence: "text" as const },
+      ],
+      packageManager: "bun",
+      testRunners: ["vitest"],
+      frameworks: [],
+      checks: [{ name: "test", command: "bun run test" }],
+      missingChecks: [],
+    };
+    expect(setupLines(setup)).toEqual([
+      "Detected: TypeScript/JavaScript 40 (parsed), Python 3 (text).",
+      "Will use: package manager bun; tests vitest; checks bun run test.",
+    ]);
+    const text = firstAnswerText({
+      files: 43,
+      elapsedMs: 100,
+      map: "m",
+      partial: false,
+      setup,
+    });
+    expect(text.split("\n").slice(2, 6)).toEqual([
+      "m",
+      "",
+      ...setupLines(setup),
+    ]);
+    expect(
+      setupLines({
+        languages: [],
+        testRunners: [],
+        frameworks: [],
+        checks: [],
+        missingChecks: [],
+      }),
+    ).toEqual(["Will use: no check commands found."]);
   });
 
   it("detects hosts from their user config folders", () => {

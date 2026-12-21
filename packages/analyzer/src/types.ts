@@ -107,6 +107,11 @@ export type LanguagePlugin = {
   readonly spiVersion: number;
   readonly extensions: readonly string[];
   readonly capabilities: LanguagePluginCapabilities;
+  /**
+   * Claims no extensions: consulted by `detect()` only for paths no extension
+   * owner takes, in registration order (M-109). A specific plugin always wins.
+   */
+  readonly fallback?: boolean;
   /** Return true if this plugin should handle the file. */
   detect(input: { path: string; content?: string }): boolean;
   parse(input: ParseInput): Promise<Result<ParseResult, PrismError>>;

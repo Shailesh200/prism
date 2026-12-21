@@ -9,7 +9,7 @@
 import { readPackageVersion } from "./branding.js";
 import { trustSystemCertificateAuthorities } from "./system-ca.js";
 import { resolveWorkspaceFromProcess, startStdioServer } from "./server.js";
-import { checkForUpdate, updateNotice } from "./update-check.js";
+import { checkForUpdate, updateNotice } from "@repo-prism/shared/update-check";
 
 trustSystemCertificateAuthorities();
 

@@ -4,6 +4,7 @@
  * edge and fit a token budget, with `truncated` saying when they were cut.
  */
 
+import type { ParseConfidence } from "./language-support.js";
 import type { ExplainAreaSummary, NavigationRoute } from "./schemas.js";
 
 export const GRAPH_MODES = [
@@ -130,6 +131,10 @@ export type GraphAnswer = {
   readonly tokenEstimate: number;
   /** Plain-language note when the answer is empty or partial. */
   readonly note?: string;
+  /** `text` when a node's file was read by the text fallback (M-109). */
+  readonly confidence?: ParseConfidence;
+  /** Which of the answer's files were read as text only. */
+  readonly coverageLimitations?: readonly string[];
 };
 
 export function clampGraphBudget(budget: number | undefined): number {

@@ -11,7 +11,9 @@
  */
 import {
   appendFileSync,
+  existsSync,
   mkdirSync,
+  readFileSync,
   renameSync,
   rmSync,
   statSync,
@@ -110,4 +112,58 @@ export function recordEvent(
       reason: error instanceof Error ? error.message : String(error),
     };
   }
+}
+
+/**
+ * `PRISM_TRACE=1`: one stderr line per timed daemon step (M-101), e.g.
+ * `prism-trace: /v1/prompt 42ms`. Returns the elapsed milliseconds.
+ */
+export function trace(
+  label: string,
+  startedAt: number,
+  env: NodeJS.ProcessEnv = process.env,
+): number {
+  const ms = Math.round(performance.now() - startedAt);
+  if (env.PRISM_TRACE === "1")
+    process.stderr.write(`prism-trace: ${label} ${ms}ms\n`);
+  return ms;
+}
+
+/** Time `work` under `label` (see {@link trace}). */
+export async function traced<T>(
+  label: string,
+  work: () => Promise<T> | T,
+  env: NodeJS.ProcessEnv = process.env,
+): Promise<T> {
+  const startedAt = performance.now();
+  try {
+    return await work();
+  } finally {
+    trace(label, startedAt, env);
+  }
+}
+
+/** Every event line, oldest generation first; torn lines are counted. */
+export function readEventLines(env: NodeJS.ProcessEnv): {
+  lines: EventLine[];
+  unreadable: number;
+} {
+  const base = eventsPath(env);
+  const lines: EventLine[] = [];
+  let unreadable = 0;
+  for (let n = EVENTS_GENERATIONS - 1; n >= 0; n -= 1) {
+    const path = n === 0 ? base : `${base}.${n}`;
+    if (!existsSync(path)) continue;
+    for (const raw of readFileSync(path, "utf8").split("\n")) {
+      if (!raw.trim()) continue;
+      try {
+        lines.push(JSON.parse(raw) as EventLine);
+      } catch (error) {
+        // A torn last line from a crashed writer: counted, never hidden.
+        if (!(error instanceof SyntaxError)) throw error;
+        unreadable += 1;
+      }
+    }
+  }
+  return { lines, unreadable };
 }

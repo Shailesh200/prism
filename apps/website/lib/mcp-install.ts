@@ -51,3 +51,46 @@ export const PRISM_OPENCODE_JSON_STRING = `${JSON.stringify(
 
 /** Cursor's one-click MCP install: opens Cursor, which asks before it adds the server. */
 export const PRISM_CURSOR_INSTALL_URL = `cursor://anysphere.cursor-deeplink/mcp/install?name=${PRISM_MCP_SERVER_NAME}&config=${encodeURIComponent(btoa(JSON.stringify(PRISM_MCP_TRANSPORT)))}`;
+
+/** One server entry under `key`, in that host's JSON shape. */
+function jsonUnder(key: string, entry: Record<string, unknown>): string {
+  return `${JSON.stringify({ [key]: { [PRISM_MCP_SERVER_NAME]: entry } }, null, 2)}\n`;
+}
+
+/** Copilot in VS Code (.vscode/mcp.json): `servers`, with a transport type. */
+export const PRISM_VSCODE_JSON_STRING = jsonUnder("servers", {
+  type: "stdio",
+  ...PRISM_MCP_TRANSPORT,
+});
+
+/** GitHub Copilot CLI (~/.copilot/mcp-config.json): `type: local` and its tool list. */
+export const PRISM_COPILOT_JSON_STRING = jsonUnder("mcpServers", {
+  type: "local",
+  ...PRISM_MCP_TRANSPORT,
+  tools: ["*"],
+});
+
+/** Zed (settings.json): `context_servers`. */
+export const PRISM_ZED_JSON_STRING = jsonUnder(
+  "context_servers",
+  PRISM_MCP_TRANSPORT,
+);
+
+/** Amp (~/.config/amp/settings.json): the flat `amp.mcpServers` key. */
+export const PRISM_AMP_JSON_STRING = jsonUnder(
+  "amp.mcpServers",
+  PRISM_MCP_TRANSPORT,
+);
+
+/** Goose (~/.config/goose/config.yaml): a stdio extension. */
+export const PRISM_GOOSE_YAML = `extensions:
+  ${PRISM_MCP_SERVER_NAME}:
+    name: ${PRISM_MCP_SERVER_NAME}
+    type: stdio
+    cmd: ${PRISM_MCP_TRANSPORT.command}
+    args: [${PRISM_MCP_TRANSPORT.args.map((a) => JSON.stringify(a)).join(", ")}]
+    envs:
+      PRISM_EXTRA_TOOLS: receipt
+    enabled: true
+    timeout: 300
+`;

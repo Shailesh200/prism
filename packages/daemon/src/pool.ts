@@ -20,7 +20,7 @@ import {
   prismError,
 } from "@repo-prism/shared";
 import type { DaemonWorkspaceStatus } from "./client.js";
-import { recordEvent } from "@repo-prism/shared/events";
+import { recordEvent, trace } from "@repo-prism/shared/events";
 
 /** Never worth a reindex: build output, dependencies, VCS and Prism's own state. */
 const IGNORED_SEGMENTS = new Set([
@@ -401,6 +401,7 @@ export function createWorkspacePool(options: PoolOptions): WorkspacePool {
         if (entry.reindexStartedAt !== null) {
           entry.lastReindexMs = Date.now() - entry.reindexStartedAt;
           entry.reindexStartedAt = null;
+          trace("daemon.reindex", performance.now() - entry.lastReindexMs);
         }
         void options
           .onIndexed?.(workspace)
@@ -452,6 +453,7 @@ export function createWorkspacePool(options: PoolOptions): WorkspacePool {
       return err(indexed.error);
     }
     log(`indexed ${entry.root} in ${Date.now() - started}ms`);
+    trace("daemon.index", performance.now() - (Date.now() - started));
     entry.workspace = opened.value;
     entry.head = readGitHead(entry.root)?.sha ?? null;
     startWatching(entry, opened.value);

@@ -148,6 +148,62 @@ describe("git-derived answers", () => {
     expect(reviewed!.testsLikelyAffected.length).toBeGreaterThan(0);
   });
 
+  it("reads further and ends with the repo's guidelines and add-ons (M-103)", async () => {
+    await writeFile(
+      join(fixture.root, "CONTRIBUTING.md"),
+      "# Contributing\n\n## Tests\n\nEvery fix ships with a regression test.\n",
+      "utf8",
+    );
+    await writeFile(
+      join(fixture.root, "prism.setup.json"),
+      JSON.stringify({
+        review: {
+          addons: [
+            { skill: "llm-council", when: "risk:high" },
+            { instructions: "Check the changelog entry.", when: "always" },
+            { instructions: "Only for qa.", when: "lens:qa" },
+          ],
+        },
+      }),
+      "utf8",
+    );
+    try {
+      const review = unwrap(
+        await workspace.reviewChanges({
+          paths: ["src/features/checkout.ts"],
+          lens: "dev",
+          deep: true,
+          env: { ...process.env, CLAUDECODE: "1" },
+        }),
+      );
+      const reading = review.reading!;
+      const target = reading.targets.find(
+        (t) => t.path === "src/features/checkout.ts",
+      );
+      // checkout.ts imports cart.ts, so the pack names what it calls there.
+      expect(
+        target?.callees?.some((c) => c.startsWith("src/features/cart.ts")),
+      ).toBe(true);
+      expect(target?.dataFlow).toContain("→ src/features/checkout.ts →");
+      expect(reading.rules.join("\n")).toContain("fresh subagent");
+      expect(reading.guidelines).toContain(
+        "CONTRIBUTING.md § Tests: Every fix ships with a regression test.",
+      );
+      expect(reading.addons).toContain(
+        "After Prism's pass: Check the changelog entry.",
+      );
+      expect(reading.addons?.join(" ")).not.toContain("Only for qa.");
+      if (review.band === "high") {
+        expect(reading.addons?.join(" ")).toContain("is not installed here");
+      }
+      const qa = unwrap(workspace.guidelines({ mode: "qa", env: {} }));
+      expect(qa.lines[0]).toContain("regression test");
+    } finally {
+      await rm(join(fixture.root, "CONTRIBUTING.md"), { force: true });
+      await rm(join(fixture.root, "prism.setup.json"), { force: true });
+    }
+  });
+
   it("returns an empty review for an empty change set rather than failing", async () => {
     const review = unwrap(await workspace.reviewChanges({ paths: [] }));
     expect(review.items).toEqual([]);

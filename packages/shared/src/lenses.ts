@@ -1,3 +1,4 @@
+import { ReviewAddonSchema } from "./repo-guidance.js";
 import { z } from "zod";
 
 /**
@@ -113,7 +114,7 @@ export const LensDefinitionSchema = z.object({
         check: LensCheckIdSchema,
         /** `path:<sha256 of content>` or `symbol:<name>:<signature hash>`. */
         fingerprint: z.string().min(1),
-        note: z.string().min(1).max(500),
+        note: z.string().min(1),
         at: z.string().datetime(),
       }),
     )
@@ -121,6 +122,8 @@ export const LensDefinitionSchema = z.object({
     .default([]),
   /** Last edit, for breaking a trigger tie (CL-10). */
   updatedAt: z.string().datetime().optional(),
+  /** Review add-ons run after Prism's pass when this lens reviews (ADR-0071). */
+  addons: z.array(ReviewAddonSchema).optional(),
 });
 export type LensDefinition = z.infer<typeof LensDefinitionSchema>;
 
@@ -150,6 +153,24 @@ export const LensReviewRecordSchema = z.object({
     .optional(),
 });
 export type LensReviewRecord = z.infer<typeof LensReviewRecordSchema>;
+
+/**
+ * A change Prism passed (a SHIP receipt) that a later local commit reverted or
+ * fixed on the same lines (M-105). Kept per repository in the lens store.
+ */
+export const LensMissSchema = z.object({
+  /** Short sha of the reverting or fixing commit. */
+  commit: z.string().min(4),
+  kind: z.enum(["revert", "fix"]),
+  subject: z.string(),
+  /** Repo-relative file whose SHIP-covered lines the commit touched. */
+  path: z.string().min(1),
+  lenses: z.array(LensIdSchema),
+  receiptId: z.string().min(1),
+  /** Commit date. */
+  at: z.string().datetime({ offset: true }),
+});
+export type LensMiss = z.infer<typeof LensMissSchema>;
 
 /** One lens as the Dashboard and `lens show` see it. */
 export const LensViewSchema = z.object({

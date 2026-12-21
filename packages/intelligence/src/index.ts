@@ -42,6 +42,7 @@ export {
   type UnresolvedDependency,
 } from "./dependency/build.js";
 export {
+  assetImportEdges,
   buildSoftImpactIndex,
   matchGlob,
   softEdgesFromOrigin,
@@ -142,3 +143,4 @@ export {
   writeMapCache,
   type MapCachePayload,
 } from "./map/cache.js";
+export * from "./guidelines/index.js";

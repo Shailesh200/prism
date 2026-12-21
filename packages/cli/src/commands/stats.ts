@@ -3,13 +3,8 @@
  * outcome counts and the top reasons, read from `events.jsonl` and its
  * rotated generations. These are the T2–T5 and T10 numbers.
  */
-import { existsSync, readFileSync } from "node:fs";
 import { err, ok, PrismErrorCode, prismError } from "@repo-prism/shared";
-import {
-  EVENTS_GENERATIONS,
-  eventsPath,
-  type EventLine,
-} from "@repo-prism/shared/events";
+import { readEventLines, type EventLine } from "@repo-prism/shared/events";
 import type { CommandHandler } from "../runtime.js";
 
 const UNIT_MS = { m: 60_000, h: 3_600_000, d: 86_400_000, w: 604_800_000 };
@@ -34,30 +29,6 @@ export type EventStats = {
 function percentile(sorted: readonly number[], p: number): number | null {
   if (sorted.length === 0) return null;
   return sorted[Math.max(0, Math.ceil((p / 100) * sorted.length) - 1)] ?? null;
-}
-
-export function readEventLines(env: NodeJS.ProcessEnv): {
-  lines: EventLine[];
-  unreadable: number;
-} {
-  const base = eventsPath(env);
-  const lines: EventLine[] = [];
-  let unreadable = 0;
-  for (let n = EVENTS_GENERATIONS - 1; n >= 0; n -= 1) {
-    const path = n === 0 ? base : `${base}.${n}`;
-    if (!existsSync(path)) continue;
-    for (const raw of readFileSync(path, "utf8").split("\n")) {
-      if (!raw.trim()) continue;
-      try {
-        lines.push(JSON.parse(raw) as EventLine);
-      } catch (error) {
-        // A torn last line from a crashed writer: counted, never hidden.
-        if (!(error instanceof SyntaxError)) throw error;
-        unreadable += 1;
-      }
-    }
-  }
-  return { lines, unreadable };
 }
 
 export function summarizeEvents(

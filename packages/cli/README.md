@@ -26,7 +26,9 @@ npm install -g @prismapp/cli
    ```bash
    prism start
    ```
-   It finds Claude Code, Cursor, Codex and opencode by their config folders.
+   It finds Claude Code, Cursor, Codex, opencode, Gemini CLI, Qwen Code,
+   Windsurf, Kiro, Copilot CLI, Cline, Amp, Factory Droid, Zed, Kilo Code and
+   Goose by their config folders.
    With none found it still indexes; run `prism install <client>` later.
 3. Ask your agent for a change. Prism's `prepare_change` runs first and a
    receipt prints when the agent stops. From a terminal:
@@ -70,7 +72,7 @@ Use **1** vs **2** carefully in CI: a typo must not look like a real finding.
 | Command | Purpose |
 |---|---|
 | `prism start` | Install Prism for every agent found on this machine, index this repository and print its map with what to try next |
-| `prism install <claude\|cursor\|codex\|opencode\|all>` | Connect Prism to an agent: MCP server, hooks, skills, and the prepare/receipt rule (`--project`, `--user`, `--local <checkout>`). Clears 1.x data in `~/.prism` once, keeping valid custom lenses |
+| `prism install <host\|all>` | Connect Prism to an agent (`claude`, `cursor`, `codex`, `opencode`, `gemini`, `qwen`, `windsurf`, `kiro`, `copilot`, `vscode`, `cline`, `amp`, `droid`, `zed`, `kilo`, `goose`; `agents-md` writes only the rule into this repo's AGENTS.md): MCP server, hooks, skills, and the prepare/receipt rule (`--project`, `--user`, `--local <checkout>`). Clears 1.x data in `~/.prism` once, keeping valid custom lenses |
 | `prism uninstall` | Remove everything `prism install` added (`--purge` also deletes `~/.prism` and this repository's `.prism`) |
 | `prism upgrade` | Download the latest npm package when Prism was installed from npm, re-link the recorded agents, and restart the daemon |
 
@@ -81,6 +83,8 @@ Use **1** vs **2** carefully in CI: a typo must not look like a real finding.
 | `prism doctor` | Check Node, the install and the server it pins, published-package references, workspace, git and index (`--ci` warns on shallow clones; `--surfaces` shows which Prism each editor launches; `--fix` stops the daemon and rewrites editor configs to the recorded local build or the installed server) |
 | `prism strength` | How much the hooks do: `full` (default), `lite` (session rules and the stop receipt) or `off`; `--repo` sets it for one repository |
 | `prism stats` | p50/p95 per hook and tool, outcome counts and top reasons from `~/.prism/events.jsonl` (`--since 1d`) |
+| `prism tools` | MCP tools on/off; `disable <name>` / `enable <name>` write `disabledTools` in `~/.prism/config.json`; marks tools unused here for 30 days |
+| `prism bench setup` | Your setup vs a baseline on seeded read-only tasks; `--dry-run` prints the plan, a real run needs `--yes` (costs model tokens) |
 | `prism data prune` | List empty workspace folders, caches of deleted checkouts, and untracked worktrees under `~/.prism` (`--yes` removes them) |
 | `prism index` | Build or refresh the repository index |
 | `prism graph` | The background daemon that keeps each repository's graph fresh: `status`, `serve`, `stop`, `refresh`, `export [--out <dir>]` (`graph.json`) |
@@ -106,7 +110,10 @@ Use **1** vs **2** carefully in CI: a typo must not look like a real finding.
 | `prism test-impact <target>` | Related tests |
 | `prism lens` | Review lenses shared by every repository: `list`, `add <name>`, `remove <id>`, `override <id> --check … --path … --note …` |
 | `prism habit` | Routines any agent can run through the `habits` tool: `list`, `add "<name>" --step "source: action"…`, `show`, `edit`, `remove` |
+| `prism mode` | The agent session's sticky mode: `dev`, `qa` (test first, then bugs), `architect`, or `off`; text after it is a rule for that session |
+| `prism guideline` | `list` (default), `add "<text>"` or `add --path <file>` (optionally `--mode qa`), `remove <number>`: rules this repository follows, stored in `~/.prism/workspaces/<key>/guidelines.json`; modes and reviews read them with the guidelines Prism finds in the repo |
 | `prism receipts` | Change receipts the stop hook wrote; `show <n> --as markdown\|svg` for a PR comment or a card |
+| `prism review-comments` | `import <file>`: repeated PR review comments (JSON from `gh api`) become lens facts |
 
 ### Structure
 

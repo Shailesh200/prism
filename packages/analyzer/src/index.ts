@@ -27,6 +27,14 @@ export {
   createTypescriptPlugin,
   TYPESCRIPT_PLUGIN_ID,
 } from "./typescript-plugin.js";
+export { createSfcPlugin, maskSfc, SFC_PLUGIN_ID } from "./sfc-plugin.js";
+export {
+  createDevopsPlugin,
+  devopsKindOf,
+  DEVOPS_PLUGIN_ID,
+} from "./devops-plugin.js";
+export { createTextPlugin, isTextFallbackPath } from "./text-plugin.js";
+export { createDefaultPlugins } from "./default-plugins.js";
 export {
   createTreeSitterPlugin,
   createTreeSitterPlugins,

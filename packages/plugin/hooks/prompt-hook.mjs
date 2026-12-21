@@ -21,15 +21,15 @@ var __export = (target, all) => {
 };
 
 // ../shared/src/prompt-hook.ts
-import { createHash as createHash3 } from "node:crypto";
+import { createHash as createHash4 } from "node:crypto";
 import {
-  mkdirSync as mkdirSync4,
-  readFileSync as readFileSync2,
-  writeFileSync as writeFileSync2,
+  mkdirSync as mkdirSync5,
+  readFileSync as readFileSync4,
+  writeFileSync as writeFileSync3,
 } from "node:fs";
 import {
-  dirname as dirname2,
-  join as join5,
+  dirname as dirname3,
+  join as join6,
   resolve as resolve2,
 } from "node:path";
 
@@ -456,7 +456,9 @@ function classifyBase(prompt) {
 // ../shared/src/events.ts
 import {
   appendFileSync,
+  existsSync as existsSync2,
   mkdirSync as mkdirSync2,
+  readFileSync,
   renameSync as renameSync2,
   rmSync as rmSync2,
   statSync as statSync2,
@@ -4797,6 +4799,43 @@ var coerce = {
   date: (arg) => ZodDate.create({ ...arg, coerce: true }),
 };
 var NEVER = INVALID;
+// ../shared/src/repo-guidance.ts
+var GUIDELINE_MODES = ["dev", "qa", "architect", "review"];
+var GuidelineItemSchema = exports_external
+  .object({
+    text: exports_external.string().trim().min(1).optional(),
+    path: exports_external.string().trim().min(1).optional(),
+    modes: exports_external
+      .array(exports_external.enum(GUIDELINE_MODES))
+      .optional(),
+  })
+  .refine((item) => item.text !== undefined || item.path !== undefined, {
+    message: "A guideline needs text or a path.",
+  });
+var ReviewAddonWhenSchema = exports_external.union([
+  exports_external.literal("always"),
+  exports_external.literal("risk:high"),
+  exports_external.string().regex(/^lens:[a-z][a-z0-9-]*$/, "lens:<id>"),
+]);
+var ReviewAddonSchema = exports_external
+  .object({
+    skill: exports_external.string().trim().min(1).optional(),
+    instructions: exports_external.string().trim().min(1).optional(),
+    when: ReviewAddonWhenSchema,
+  })
+  .refine((a) => a.skill !== undefined || a.instructions !== undefined, {
+    message: "A review add-on needs a skill or instructions.",
+  });
+var SetupGuidanceSchema = exports_external
+  .object({
+    guidelines: exports_external.array(GuidelineItemSchema).optional(),
+    review: exports_external
+      .object({ addons: exports_external.array(ReviewAddonSchema).default([]) })
+      .passthrough()
+      .optional(),
+  })
+  .passthrough();
+
 // ../shared/src/lenses.ts
 var LENS_ID = /^[a-z][a-z0-9-]{0,39}$/;
 var LensIdSchema = exports_external.string().regex(LENS_ID);
@@ -4872,13 +4911,14 @@ var LensDefinitionSchema = exports_external.object({
       exports_external.object({
         check: LensCheckIdSchema,
         fingerprint: exports_external.string().min(1),
-        note: exports_external.string().min(1).max(500),
+        note: exports_external.string().min(1),
         at: exports_external.string().datetime(),
       }),
     )
     .max(200)
     .default([]),
   updatedAt: exports_external.string().datetime().optional(),
+  addons: exports_external.array(ReviewAddonSchema).optional(),
 });
 var LensVerdictValueSchema = exports_external.enum(["pass", "concern", "fail"]);
 var LensReviewRecordSchema = exports_external.object({
@@ -4900,6 +4940,15 @@ var LensReviewRecordSchema = exports_external.object({
       note: exports_external.string().min(1).max(500),
     })
     .optional(),
+});
+var LensMissSchema = exports_external.object({
+  commit: exports_external.string().min(4),
+  kind: exports_external.enum(["revert", "fix"]),
+  subject: exports_external.string(),
+  path: exports_external.string().min(1),
+  lenses: exports_external.array(LensIdSchema),
+  receiptId: exports_external.string().min(1),
+  at: exports_external.string().datetime({ offset: true }),
 });
 var LensViewSchema = exports_external.object({
   definition: LensDefinitionSchema,
@@ -4933,6 +4982,8 @@ var StoreSchema = exports_external.object({
   lenses: exports_external.array(LensDefinitionSchema),
   facts: exports_external.array(LensFactSchema),
   reviews: exports_external.array(LensReviewRecordSchema),
+  misses: exports_external.array(LensMissSchema).optional(),
+  learnedThrough: exports_external.string().optional(),
 });
 var DefinitionsSchema = exports_external.object({
   lenses: exports_external.array(LensDefinitionSchema),
@@ -4940,6 +4991,8 @@ var DefinitionsSchema = exports_external.object({
 var WorkspaceSchema = exports_external.object({
   facts: exports_external.array(LensFactSchema).default([]),
   reviews: exports_external.array(LensReviewRecordSchema).default([]),
+  misses: exports_external.array(LensMissSchema).default([]),
+  learnedThrough: exports_external.string().optional(),
 });
 function lensStorePath(workspaceRoot, env = process.env) {
   return join3(workspacePrismDir(workspaceRoot, env), "lenses", "store.json");
@@ -4997,11 +5050,15 @@ async function readLensStore(workspaceRoot, env = process.env) {
   const local = WorkspaceSchema.parse({
     facts: workspace.value?.facts ?? [],
     reviews: workspace.value?.reviews ?? [],
+    misses: workspace.value?.misses ?? [],
+    learnedThrough: workspace.value?.learnedThrough,
   });
   return {
     lenses: definitions.value?.lenses ?? [],
     facts: local.facts,
     reviews: local.reviews,
+    misses: local.misses,
+    ...(local.learnedThrough ? { learnedThrough: local.learnedThrough } : {}),
   };
 }
 var ARCHITECT_PROCEDURE = `You are the Architect lens: the senior pass on structure. Use it for a new feature, a plan, or a pull request. Read the repo's shape before you propose anything.
@@ -5014,13 +5071,14 @@ var ARCHITECT_PROCEDURE = `You are the Architect lens: the senior pass on struct
 6. Then the lean pass the Dev lens writes by: flag code that should not exist (dead code, an option nobody sets, an abstraction with one use), a helper the repo already has (cite its path), and near-copies that must change together. Propose the fix that deletes code.
 
 Never cut: an accepted decision, an off-limits path, or a boundary the repo already enforces.`;
-var QA_PROCEDURE = `You are the QA lens. Find bugs. Do not redesign the feature.
+var QA_PROCEDURE = `You are the QA lens. Prove the change with a test, then find bugs. Do not redesign the feature.
 
 1. Read the code the task names and the tests that reach it.
-2. State a concrete failure: the input, what the code does, what goes wrong, and who it hits.
-3. A bug with no test is still open. Name the test that should fail, or say that none reaches the file.
-4. Check the edges the change did not touch but that depend on it: empty, duplicate, the wrong type.
-5. Stop at findings. Each one cites a path. No new framework and no drive-by refactor.
+2. Write the missing test first: the case the change must handle, in the test file beside the code, in that file's style.
+3. Run it with the repo's own test command and report the result. A test that was never run is not proof.
+4. Then find bugs. State a concrete failure: the input, what the code does, what goes wrong, and who it hits.
+5. Check the edges the change did not touch but that depend on it: empty, duplicate, the wrong type. A bug with no test is still open: name the test that should fail.
+6. Stop at tests and findings. Each finding cites a path. No new framework and no drive-by refactor.
 
 A green command on the wrong files is not proof.`;
 var DEV_PROCEDURE = `You are the Dev lens, for a daily fix. Finish the task with the smallest complete change.
@@ -5037,6 +5095,7 @@ Never cut: validation, error handling, security, or anything the user asked for.
 var SHIPPED_PROCEDURES = {
   architect: ["c2e2d07ca8d94bc8"],
   dev: ["a98537cbcd7a4d2b", "bded35890e81e4ed"],
+  qa: ["45971f9e8aeaf26b"],
 };
 function shippedProcedure(id, procedure) {
   const hash = createHash2("sha256")
@@ -5179,16 +5238,25 @@ function applyDefaultProcedures(lenses) {
     };
   });
 }
-function lensProcedure(lens) {
-  if (lens.procedure.trim()) return lens.procedure;
+function lensProcedure(lens, guidelines = []) {
+  const base = lens.procedure.trim()
+    ? lens.procedure
+    : [
+        lens.role,
+        lens.focus,
+        lens.tone,
+        ...lens.checklist.map((item) => `- ${item}`),
+      ]
+        .map((line) => line.trim())
+        .filter(Boolean).join(`
+`);
+  if (guidelines.length === 0) return base;
   return [
-    lens.role,
-    lens.focus,
-    lens.tone,
-    ...lens.checklist.map((item) => `- ${item}`),
-  ]
-    .map((line) => line.trim())
-    .filter(Boolean).join(`
+    base,
+    "",
+    "Repo guidelines:",
+    ...guidelines.map((line) => `- ${line}`),
+  ].join(`
 `);
 }
 var CustomLensDraftSchema = exports_external.object({
@@ -5206,6 +5274,7 @@ var CustomLensDraftSchema = exports_external.object({
   checks: exports_external
     .array(exports_external.string().trim().min(1))
     .optional(),
+  addons: exports_external.array(ReviewAddonSchema).optional(),
 });
 
 // ../shared/src/partial-index.ts
@@ -5433,25 +5502,162 @@ function promptSummaryLine(parts, isChange) {
   return isChange ? "Prism · nothing to add" : null;
 }
 
-// ../shared/src/session-store.ts
+// ../shared/src/session-file.ts
+import { createHash as createHash3 } from "node:crypto";
 import {
-  existsSync as existsSync2,
   mkdirSync as mkdirSync3,
   readdirSync as readdirSync2,
-  readFileSync,
-  rmSync as rmSync3,
+  readFileSync as readFileSync2,
+  renameSync as renameSync3,
   statSync as statSync3,
   writeFileSync,
 } from "node:fs";
-import { join as join4 } from "node:path";
+import { dirname as dirname2, join as join4 } from "node:path";
+var MODES = ["dev", "qa", "architect"];
+var DEFAULT_SESSION = "default";
+function sessionDir(root, env) {
+  return join4(workspacePrismDir(root, env), "session");
+}
+function fileName(sessionId) {
+  return /^[A-Za-z0-9_-]{1,100}$/.test(sessionId)
+    ? sessionId
+    : createHash3("sha256").update(sessionId).digest("hex").slice(0, 24);
+}
+function sessionFilePath(root, sessionId, env = process.env) {
+  return join4(sessionDir(root, env), `${fileName(sessionId)}.json`);
+}
+function readJson2(path) {
+  try {
+    return JSON.parse(readFileSync2(path, "utf8"));
+  } catch (error) {
+    if (error.code === "ENOENT") return;
+    if (error instanceof SyntaxError) return;
+    throw error;
+  }
+}
+function readSessionFile(root, sessionId, env = process.env) {
+  const raw = readJson2(sessionFilePath(root, sessionId, env));
+  return raw && typeof raw === "object" && !Array.isArray(raw) ? raw : {};
+}
+function atomicWriteJson(path, value) {
+  mkdirSync3(dirname2(path), { recursive: true });
+  const tmp = `${path}.${process.pid}.tmp`;
+  writeFileSync(
+    tmp,
+    `${JSON.stringify(value)}
+`,
+  );
+  renameSync3(tmp, path);
+}
+function writeSessionFile(root, sessionId, patch, env = process.env) {
+  const next = JSON.parse(
+    JSON.stringify({ ...readSessionFile(root, sessionId, env), ...patch }),
+  );
+  atomicWriteJson(sessionFilePath(root, sessionId, env), next);
+  return next;
+}
+function sessionFiles(root, env = process.env) {
+  const dir = sessionDir(root, env);
+  let names;
+  try {
+    names = readdirSync2(dir);
+  } catch (error) {
+    if (error.code === "ENOENT") return [];
+    throw error;
+  }
+  return names
+    .filter((name) => name.endsWith(".json"))
+    .map((name) => {
+      const path = join4(dir, name);
+      return { id: name.slice(0, -5), path, mtimeMs: statSync3(path).mtimeMs };
+    })
+    .sort((a, b) => b.mtimeMs - a.mtimeMs);
+}
+function sessionMode(root, sessionId, env = process.env) {
+  const own = sessionId ? readSessionFile(root, sessionId, env) : {};
+  const file =
+    own.mode !== undefined ? own : readSessionFile(root, DEFAULT_SESSION, env);
+  if (!file.mode || file.mode === "off") return;
+  return {
+    mode: file.mode,
+    ...(file.guideline ? { guideline: file.guideline } : {}),
+  };
+}
+function setSessionMode(root, mode, guideline, sessionId, env = process.env) {
+  const id =
+    sessionId ??
+    sessionFiles(root, env).find((f) => f.id !== DEFAULT_SESSION)?.id ??
+    DEFAULT_SESSION;
+  const text = guideline?.trim();
+  writeSessionFile(
+    root,
+    id,
+    {
+      mode,
+      guideline: mode !== "off" && text ? text : undefined,
+      modeSent: undefined,
+    },
+    env,
+  );
+  recordEvent(
+    { event: "mode.set", outcome: "ok", workspace: root, detail: { mode } },
+    { env },
+  );
+  return { sessionId: id, path: sessionFilePath(root, id, env) };
+}
+function parseModeCommand(prompt) {
+  const tagged =
+    /<command-name>\/?prism-(dev|qa|architect|mode)<\/command-name>/.exec(
+      prompt,
+    );
+  const typed = /^\s*\/prism-(dev|qa|architect|mode)(?=\s|$)([\s\S]*)$/.exec(
+    prompt,
+  );
+  const name = tagged?.[1] ?? typed?.[1];
+  if (!name) return;
+  let rest = (
+    tagged
+      ? (/<command-args>([\s\S]*?)<\/command-args>/.exec(prompt)?.[1] ?? "")
+      : (typed?.[2] ?? "")
+  ).trim();
+  let mode = name;
+  if (name === "mode") {
+    const [word = "", ...words2] = rest.split(/\s+/);
+    const wanted = word.toLowerCase();
+    mode = wanted === "off" || MODES.includes(wanted) ? wanted : undefined;
+    rest = mode ? words2.join(" ") : rest;
+  }
+  return { mode, guideline: rest };
+}
+function isSystemPrompt(prompt) {
+  const text = prompt.trim();
+  return (
+    text === "" ||
+    /^(<task-notification>|<system-reminder>|<local-command-|\[SYSTEM NOTIFICATION)/i.test(
+      text,
+    )
+  );
+}
+
+// ../shared/src/session-store.ts
+import {
+  existsSync as existsSync3,
+  mkdirSync as mkdirSync4,
+  readdirSync as readdirSync3,
+  readFileSync as readFileSync3,
+  rmSync as rmSync3,
+  statSync as statSync4,
+  writeFileSync as writeFileSync2,
+} from "node:fs";
+import { join as join5 } from "node:path";
 var SESSION_STORE_SCHEMA = 1;
 var SESSION_TTL_MS = 24 * 60 * 60 * 1000;
 function sessionsDir(env = process.env) {
-  return join4(prismHomeDir(env), "sessions");
+  return join5(prismHomeDir(env), "sessions");
 }
 function sessionStorePath(sessionId, env = process.env) {
   const safe = sessionId.replace(/[^A-Za-z0-9._-]+/g, "_").slice(0, 120);
-  return join4(sessionsDir(env), `${safe}.json`);
+  return join5(sessionsDir(env), `${safe}.json`);
 }
 function emptySessionStore(sessionId, now = new Date()) {
   return {
@@ -5464,9 +5670,9 @@ function emptySessionStore(sessionId, now = new Date()) {
 }
 function readSessionStore(sessionId, env = process.env, now = new Date()) {
   const path = sessionStorePath(sessionId, env);
-  if (!existsSync2(path)) return emptySessionStore(sessionId, now);
+  if (!existsSync3(path)) return emptySessionStore(sessionId, now);
   try {
-    const raw = JSON.parse(readFileSync(path, "utf8"));
+    const raw = JSON.parse(readFileSync3(path, "utf8"));
     if (
       raw.schemaVersion !== SESSION_STORE_SCHEMA ||
       raw.sessionId !== sessionId ||
@@ -5485,8 +5691,8 @@ function readSessionStore(sessionId, env = process.env, now = new Date()) {
 }
 function writeSessionStore(store, env = process.env) {
   const dir = sessionsDir(env);
-  mkdirSync3(dir, { recursive: true });
-  writeFileSync(
+  mkdirSync4(dir, { recursive: true });
+  writeFileSync2(
     sessionStorePath(store.sessionId, env),
     `${JSON.stringify(store)}
 `,
@@ -5524,11 +5730,11 @@ function degraded(event, error, root, env) {
   );
 }
 function markSessionOnce(root, sessionId, what, env) {
-  const key = createHash3("sha256")
+  const key = createHash4("sha256")
     .update(sessionId)
     .digest("hex")
     .slice(0, 24);
-  const path = join5(
+  const path = join6(
     workspacePrismDir(root, env),
     "hooks",
     "once",
@@ -5536,40 +5742,103 @@ function markSessionOnce(root, sessionId, what, env) {
   );
   let marks = [];
   try {
-    marks = JSON.parse(readFileSync2(path, "utf8"));
+    marks = JSON.parse(readFileSync4(path, "utf8"));
   } catch (error) {
     if (error.code !== "ENOENT")
       degraded("prompt.session_marks", error, root, env);
   }
   if (!Array.isArray(marks)) marks = [];
   if (marks.includes(what)) return false;
-  mkdirSync4(dirname2(path), { recursive: true });
-  writeFileSync2(path, JSON.stringify([...marks, what]));
+  mkdirSync5(dirname3(path), { recursive: true });
+  writeFileSync3(path, JSON.stringify([...marks, what]));
   return true;
 }
-async function promptLens(root, prompt, kind, sessionId, env) {
+var MODE_SUGGESTIONS = {
+  architect: "Looks like planning — `/prism-architect`",
+  qa: "Looks like testing or bug hunting — `/prism-qa`",
+  dev: "Looks like a code change — `/prism-dev`",
+};
+async function sessionLens(root, prompt, kind, sessionId, env) {
   const store = await readLensStore(root, env);
   const lenses = applyDefaultProcedures(
     store.lenses.length > 0 ? store.lenses : DEFAULT_LENSES,
   );
+  const pack = (lens, guideline) => ({
+    id: lens.id,
+    name: lens.name,
+    procedure: guideline
+      ? `${lensProcedure(lens)}
+
+Guideline for this session: ${guideline}`
+      : lensProcedure(lens),
+  });
+  const active = sessionMode(root, sessionId, env);
+  const modeLens = active && lenses.find((lens) => lens.id === active.mode);
+  if (active && modeLens) {
+    const key = `${active.mode}:${active.guideline ?? ""}`;
+    if (sessionId) {
+      const sent = readSessionFile(root, sessionId, env).modeSent === key;
+      if (sent && !widensScope(prompt)) return {};
+      if (!sent) writeSessionFile(root, sessionId, { modeSent: key }, env);
+    }
+    return { lens: pack(modeLens, active.guideline) };
+  }
   const choice = chooseLensDetailed(prompt, lenses);
-  if (!choice) return;
+  if (!choice) return {};
   const applies =
     choice.by === "named" || choice.by === "trigger"
       ? true
       : choice.by === "default"
         ? kind === "change"
         : kind === "change" || kind === "review" || kind === "question";
-  if (!applies) return;
-  const first =
-    !sessionId ||
-    markSessionOnce(root, sessionId, `lens:${choice.lens.id}`, env);
-  if (!first && !widensScope(prompt)) return;
+  if (!applies) return {};
+  const chosen = {
+    lens: {
+      ...pack(choice.lens),
+      ...(choice.conflict ? { conflict: choice.conflict } : {}),
+    },
+  };
+  if (!sessionId) return chosen;
+  const auto = readSessionFile(root, sessionId, env).autoLens;
+  if (!auto) {
+    writeSessionFile(root, sessionId, { autoLens: choice.lens.id }, env);
+    return chosen;
+  }
+  if (choice.lens.id === auto) return widensScope(prompt) ? chosen : {};
+  if (choice.by === "named") return chosen;
+  const id = choice.lens.id;
+  return MODES.includes(id) &&
+    markSessionOnce(root, sessionId, `suggest:${id}`, env)
+    ? { suggestion: MODE_SUGGESTIONS[id] }
+    : {};
+}
+async function promptLens(root, prompt, kind, sessionId, env) {
+  return (await sessionLens(root, prompt, kind, sessionId, env)).lens;
+}
+async function modeCommandReply(root, prompt, command, sessionId, env) {
+  if (!command.mode) {
+    const current = sessionMode(root, sessionId, env);
+    return {
+      systemMessage: current
+        ? `Prism · mode ${current.mode}`
+        : "Prism · no mode set (each prompt picks a lens)",
+    };
+  }
+  setSessionMode(root, command.mode, command.guideline, sessionId, env);
+  if (command.mode === "off") return { systemMessage: "Prism · mode off" };
+  const { lens } = await sessionLens(root, prompt, "change", sessionId, env);
+  if (!lens) return { systemMessage: `Prism · mode ${command.mode}` };
+  const text = buildPromptPack({ prep: null, prompt, lens }).text;
   return {
-    id: choice.lens.id,
-    name: choice.lens.name,
-    procedure: lensProcedure(choice.lens),
-    ...(choice.conflict ? { conflict: choice.conflict } : {}),
+    systemMessage: `Prism · mode ${lensLabel(lens.name)}`,
+    ...(text
+      ? {
+          hookSpecificOutput: {
+            hookEventName: "UserPromptSubmit",
+            additionalContext: text,
+          },
+        }
+      : {}),
   };
 }
 function rememberShown(sessionId, shown, env) {
@@ -5580,18 +5849,51 @@ function rememberShown(sessionId, shown, env) {
   writeSessionStore(store, env);
 }
 function markLiteSession(root, sessionId, env) {
-  const path = join5(workspacePrismDir(root, env), "hooks", "lite.json");
+  const path = join6(workspacePrismDir(root, env), "hooks", "lite.json");
   let ids = [];
   try {
-    ids = JSON.parse(readFileSync2(path, "utf8"));
+    ids = JSON.parse(readFileSync4(path, "utf8"));
   } catch (error) {
     if (error.code !== "ENOENT")
       degraded("prompt.lite_session", error, root, env);
   }
   const list = Array.isArray(ids) ? ids : [];
   if (list.includes(sessionId)) return;
-  mkdirSync4(dirname2(path), { recursive: true });
-  writeFileSync2(path, JSON.stringify([...list.slice(-50), sessionId]));
+  mkdirSync5(dirname3(path), { recursive: true });
+  writeFileSync3(path, JSON.stringify([...list.slice(-50), sessionId]));
+}
+function unavailableCause(reason) {
+  if (reason.includes("did not answer in time")) return "timeout";
+  if (reason.includes("another build")) return "build-mismatch";
+  if (reason.includes("not reachable")) return "unreachable";
+  if (
+    reason.includes("not running") ||
+    reason.includes("no daemon") ||
+    reason.includes("daemon is off") ||
+    reason.includes("did not start")
+  )
+    return "no-daemon";
+  return "server-error";
+}
+var INDEX_UPDATING_NOTE = "index still updating, files skipped";
+var INDEX_UPDATING_EVERY_MS = 5 * 60000;
+function updatingNoteDue(root, env, nowMs) {
+  const path = join6(workspacePrismDir(root, env), "hooks", "updating.json");
+  let last = 0;
+  try {
+    last = Number(JSON.parse(readFileSync4(path, "utf8"))?.at) || 0;
+  } catch (error) {
+    if (error.code !== "ENOENT")
+      degraded("prompt.updating_note", error, root, env);
+  }
+  if (nowMs - last < INDEX_UPDATING_EVERY_MS && nowMs >= last) return false;
+  try {
+    mkdirSync5(dirname3(path), { recursive: true });
+    writeFileSync3(path, JSON.stringify({ at: nowMs }));
+  } catch (error) {
+    degraded("prompt.updating_note", error, root, env);
+  }
+  return true;
 }
 async function runPromptHook(input, options) {
   const env = options.env ?? process.env;
@@ -5622,6 +5924,20 @@ async function runPromptHook(input, options) {
     return {};
   }
   const prompt = typeof input.prompt === "string" ? input.prompt : "";
+  if (isSystemPrompt(prompt)) {
+    say("not a user prompt (notification)", "prompt.skipped");
+    return {};
+  }
+  const sessionId =
+    typeof input.session_id === "string" && input.session_id
+      ? input.session_id
+      : undefined;
+  const command = parseModeCommand(prompt);
+  if (command) {
+    const out = await modeCommandReply(root, prompt, command, sessionId, env);
+    say(`mode command (${command.mode ?? "show"})`, "prompt.mode", "ok");
+    return out;
+  }
   const kind = classifyPrompt(prompt).kind;
   if (!PROMPT_KINDS.includes(kind)) {
     say(`not a change request (${kind})`, "prompt.skipped");
@@ -5629,20 +5945,21 @@ async function runPromptHook(input, options) {
   }
   const limitMs =
     options.limitMs ?? Number(env.PRISM_AUTOPREPARE_MS ?? AUTO_PREPARE_MS);
-  const sessionId =
-    typeof input.session_id === "string" && input.session_id
-      ? input.session_id
-      : undefined;
+  let suggestion = null;
   let lensText = null;
   let lensReason = "";
   let lensName = null;
   const reply = (parts, reason, summary = []) => {
     const text = parts.filter(Boolean).join(`
 `);
-    const line = promptSummaryLine(
-      lensName && lensText ? [lensName, ...summary] : summary,
-      kind === "change",
-    );
+    const line = [
+      promptSummaryLine(
+        lensName && lensText ? [lensName, ...summary] : summary,
+        kind === "change",
+      ),
+      suggestion,
+    ].filter(Boolean).join(`
+`);
     const shown = line ? { systemMessage: line } : {};
     if (!text) {
       say(`said nothing (${reason})`, "prompt.quiet");
@@ -5658,7 +5975,9 @@ async function runPromptHook(input, options) {
     };
   };
   try {
-    const lens = await promptLens(root, prompt, kind, sessionId, env);
+    const picked = await sessionLens(root, prompt, kind, sessionId, env);
+    const lens = picked.lens;
+    suggestion = picked.suggestion ?? null;
     if (lens) {
       lensText = buildPromptPack({ prep: null, prompt, lens }).text;
       lensReason = `; lens ${lens.id}`;
@@ -5675,18 +5994,34 @@ async function runPromptHook(input, options) {
     prompt,
     ...(sessionId ? { sessionId } : {}),
   };
-  const busy = (why) => {
-    say(why, why.startsWith("no time") ? "prompt.deadline" : "prompt.daemon");
-    return reply([lensText], `no file block (deadline)${lensReason}`, [
-      "files skipped (index busy)",
-    ]);
+  const busy = (why, event) => {
+    say(why, event);
+    const due = updatingNoteDue(root, env, now());
+    return reply(
+      [lensText],
+      `no file block (index updating)${lensReason}`,
+      due ? [INDEX_UPDATING_NOTE] : [],
+    );
   };
   const budget = limitMs - (now() - started);
   if (options.files.via === "daemon" && budget < 50)
-    return busy("no time left for the file block");
+    return busy("no time left for the file block", "prompt.deadline");
   const outcome = await options.files.call(request, budget);
-  if (outcome.kind === "unavailable")
-    return busy(`deadline (${outcome.reason})`);
+  if (outcome.kind === "unavailable") {
+    const cause = unavailableCause(outcome.reason);
+    if (cause === "timeout")
+      return busy(`deadline (${outcome.reason})`, "prompt.daemon");
+    say(
+      `no file block: ${cause} (${outcome.reason})`,
+      `prompt.${cause.replace("-", "_")}`,
+    );
+    try {
+      await options.files.onUnavailable?.(cause);
+    } catch (error) {
+      degraded("prompt.daemon_repair", error, root, env);
+    }
+    return reply([lensText], `no file block (${cause})${lensReason}`);
+  }
   if (outcome.kind === "error") {
     const details = outcome.error.details;
     if (details?.reason === "language") {
@@ -5700,13 +6035,14 @@ async function runPromptHook(input, options) {
     return reply([lensText], `no file block${lensReason}`);
   }
   const answer = outcome.value;
+  if (answer.status === "indexing")
+    return busy("the daemon is still indexing", "prompt.indexing");
   const elapsed = now() - started;
-  if (elapsed > limitMs) {
-    say(`deadline (took ${elapsed}ms, over ${limitMs}ms)`, "prompt.deadline");
-    return reply([lensText], `no file block (deadline)${lensReason}`, [
-      "files skipped (index busy)",
-    ]);
-  }
+  if (elapsed > limitMs)
+    return busy(
+      `deadline (took ${elapsed}ms, over ${limitMs}ms)`,
+      "prompt.deadline",
+    );
   if (sessionId && answer.text) {
     try {
       rememberShown(sessionId, answer.shown ?? [], env);
@@ -5725,12 +6061,20 @@ async function runPromptHook(input, options) {
   );
 }
 export {
+  updatingNoteDue,
+  unavailableCause,
+  sessionLens,
   runPromptHook,
   rememberShown,
   promptLens,
+  parseModeCommand,
   markSessionOnce,
   markLiteSession,
+  isSystemPrompt,
   UNSUPPORTED_LANGUAGE_NOTE,
   PROMPT_KINDS,
+  MODE_SUGGESTIONS,
+  INDEX_UPDATING_NOTE,
+  INDEX_UPDATING_EVERY_MS,
   AUTO_PREPARE_MS,
 };

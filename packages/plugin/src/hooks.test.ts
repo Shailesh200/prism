@@ -101,6 +101,8 @@ function isolatedHook(home: string): string {
     "classify-prompt.mjs",
     "prompt-hook.mjs",
     "hook-config.mjs",
+    "tips.mjs",
+    "update-check.mjs",
     "prism-rules.md",
   ]) {
     writeFileSync(
@@ -153,6 +155,27 @@ describe("prism-hook", () => {
       expect(text).toContain("call receipt and report its verdict");
       expect(text).not.toContain("prints a receipt");
     }
+  });
+
+  it("answers Cursor's hooks.json in its own shape (M-107)", () => {
+    const { home, cwd } = layout({
+      orientation: "Prism · demo: a library.",
+      offLimits: [],
+      needsSignOff: [],
+      hookArmed: false,
+    });
+    const result = spawnSync(process.execPath, [hook, "session", "cursor"], {
+      input: JSON.stringify({ cwd, session_id: "c-1" }),
+      encoding: "utf8",
+      env: hookEnv(home, home, { CLAUDE_PROJECT_DIR: "" }),
+    });
+    expect(result.status).toBe(0);
+    const out = JSON.parse(result.stdout) as Record<string, unknown>;
+    expect(Object.keys(out)).toEqual(["additional_context"]);
+    expect(out.additional_context).toContain("a library");
+    expect(out.additional_context).toContain(
+      "call receipt and report its verdict",
+    );
   });
 
   it("starts the graph daemon with this repository warm (M-095)", async () => {
@@ -725,6 +748,121 @@ describe("stop hook (round 2)", () => {
   });
 });
 
+describe("M-102: tips at stop, update notice at session start, mode commands", () => {
+  const receipt = {
+    id: "r1",
+    verdict: "not_proven",
+    reason: "untested",
+    checksState: "pending",
+    touched: { files: ["src/cart.test.ts"], totalFiles: 1, dependents: 0 },
+    checks: [],
+    testFiles: [],
+    unsupported: [],
+    lensFindings: [],
+  };
+
+  it("one tip under the receipt on every third stop, relevant first; none for Cursor", async () => {
+    const { home, cwd } = layout({
+      orientation: "x",
+      offLimits: [],
+      needsSignOff: [],
+    });
+    const server = await fakeDaemon(home, { receipt });
+    try {
+      const lines: string[] = [];
+      for (let i = 0; i < 3; i++) {
+        const { out } = await runAsync("stop", home, {
+          cwd,
+          session_id: "tip-1",
+        });
+        lines.push(out.systemMessage ?? "");
+      }
+      expect(lines[0]).not.toContain("Prism tip");
+      expect(lines[1]).not.toContain("Prism tip");
+      // The receipt still leads; the tip is the edited test file's.
+      expect(lines[2]).toMatch(/^Prism · NOT PROVEN \(untested\)/);
+      expect(lines[2]).toContain("Prism tip · `/prism-qa`");
+      const cursor: string[] = [];
+      for (let i = 0; i < 3; i++) {
+        const { out } = await runAsync("stop", home, {
+          cwd,
+          session_id: "tip-2",
+          workspace_roots: [cwd],
+        });
+        cursor.push(out.systemMessage ?? "");
+      }
+      expect(cursor.join("\n")).not.toContain("Prism tip");
+      // Off switch.
+      const off: string[] = [];
+      for (let i = 0; i < 3; i++) {
+        const { out } = await runAsync(
+          "stop",
+          home,
+          { cwd, session_id: "tip-3" },
+          { PRISM_TIPS: "0" },
+        );
+        off.push(out.systemMessage ?? "");
+      }
+      expect(off.join("\n")).not.toContain("Prism tip");
+    } finally {
+      server.close();
+    }
+  });
+
+  it("session start reads only the update cache and says a new version once", () => {
+    const { home, cwd } = layout({
+      orientation: "x",
+      offLimits: [],
+      needsSignOff: [],
+    });
+    writeFileSync(
+      join(home, "install.json"),
+      JSON.stringify({ version: "2.0.3", bin: "/x" }),
+    );
+    writeFileSync(
+      join(home, "update.json"),
+      JSON.stringify({ checkedAt: new Date().toISOString(), latest: "2.1.0" }),
+    );
+    const first = run("session", home, { cwd }) as { systemMessage?: string };
+    expect(first.systemMessage).toContain(
+      "Prism 2.1.0 available — run `/prism-upgrade` (or `prism upgrade`)",
+    );
+    const second = run("session", home, { cwd }) as { systemMessage?: string };
+    expect(second.systemMessage ?? "").not.toContain("available");
+  });
+
+  it("a mode command sets the mode through the plugin hook; a notification gets nothing", async () => {
+    const { home, cwd } = layout({
+      orientation: "x",
+      offLimits: [],
+      needsSignOff: [],
+    });
+    const { out } = await runAsync("prompt", home, {
+      cwd,
+      session_id: "mode-1",
+      prompt: "/prism-architect keep the public API",
+    });
+    expect(out.systemMessage).toBe("Prism · mode Architect lens");
+    expect(out.hookSpecificOutput?.additionalContext).toContain(
+      "Guideline for this session: keep the public API",
+    );
+    const file = join(
+      home,
+      "workspaces",
+      workspaceHash(cwd),
+      "session",
+      "mode-1.json",
+    );
+    expect(JSON.parse(readFileSync(file, "utf8")).mode).toBe("architect");
+    const note = await runAsync("prompt", home, {
+      cwd,
+      session_id: "mode-1",
+      prompt: "<task-notification>agent done</task-notification>",
+    });
+    expect(note.out).toEqual({});
+  });
+});
+
 describe("stop hook shows the last finished verdict (round 4)", () => {
   it("a pending receipt carries the earlier change's finished verdict", async () => {
     const { home, cwd } = layout({
@@ -1107,7 +1245,25 @@ describe("prompt hook injects the prepare pack (token fixes 1, 2, 4)", () => {
 
   it("a daemon busy indexing still lets the lens through inside 1 s (round 3)", async () => {
     const { home, cwd } = layout(snapshot);
-    for (const [i, answer] of [{ hang: true }, { ready: false }].entries()) {
+    // A hung daemon, then one with no index yet ("indexing"): the second
+    // prompt within 5 minutes does not repeat the line (M-101).
+    const answers = [
+      { hang: true },
+      {
+        prompt: {
+          text: null,
+          reason: "still indexing",
+          files: 0,
+          named: false,
+          status: "indexing",
+        },
+      },
+    ];
+    const lines = [
+      "Prism · Dev lens + index still updating, files skipped",
+      "Prism · Dev lens",
+    ];
+    for (const [i, answer] of answers.entries()) {
       const server = await fakeDaemon(home, answer);
       try {
         const boot = nodeBootMs();
@@ -1119,9 +1275,7 @@ describe("prompt hook injects the prepare pack (token fixes 1, 2, 4)", () => {
         const text = out.hookSpecificOutput?.additionalContext ?? "";
         expect(text).toMatch(/^Lens: Dev\n/);
         expect(text).not.toContain("Prism · files");
-        expect(out.systemMessage).toBe(
-          "Prism · Dev lens + files skipped (index busy)",
-        );
+        expect(out.systemMessage).toBe(lines[i]);
         // The hook leaves 150 ms of its 1 s cap for node start-up. A loaded CI
         // runner can take longer than that just to boot node, so only boot
         // time over 150 ms is added. Spawn-to-exit also includes process

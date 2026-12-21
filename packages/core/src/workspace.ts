@@ -3,6 +3,7 @@ import {
   buildDependencyGraph,
   cachedKnowledgeGraph,
   buildCodeExplorerReport,
+  assetImportEdges,
   buildSoftImpactIndex,
   findReferences as queryReferences,
   findSymbol as querySymbols,
@@ -23,7 +24,17 @@ import {
   isOrphanEligibleSource,
   packageRootOf,
   type EntryPoints,
+  detectGuidelineHost,
+  guidelineEntries,
+  guidelinesForMode,
+  readSetupGuidance,
+  skillInstalled,
+  type GuidelineDigest,
+  type GuidelineHost,
 } from "@repo-prism/intelligence";
+import { resolveStackChecks, resolveVerifyPlan } from "@repo-prism/checks";
+import { DEFAULT_LENSES, readLensStore } from "@repo-prism/shared/lens-store";
+import { repoGuidelines, type GuidelinesInput } from "./guidelines.js";
 import { DEFAULT_MAX_FILE_BYTES } from "@repo-prism/indexer";
 import {
   computeBlastRadius,
@@ -50,7 +61,8 @@ import {
   partialIndexOf,
   partialIndexWarning,
   findingsFromGuardFiles,
-  languageGate,
+  withParseConfidence,
+  parseConfidenceOf,
   CodeExplorerTargetSchema,
   classifyFileRole,
   fileRoleLabel,
@@ -60,15 +72,22 @@ import {
   type BlastRadiusReport,
   type ChangeReviewItem,
   type ChangeReviewReport,
+  type RiskBand,
+  reviewAddonLines,
+  selectReviewAddons,
   type CodeExplorerReport,
   type CodeExplorerTarget,
   type DnaReport,
+  type SetupReport,
+  languageLabelOf,
   type ExplainAreaSummary,
   type GitActivity,
   type GitCommitRef,
   type PrepareChange,
   type FindingRef,
   type GuardSession,
+  type TraceFrame,
+  type TraceToCode,
   type DependencyGraphDto,
   type GraphSnapshotDto,
   type IndexProgressEvent,
@@ -104,6 +123,7 @@ import {
   type GraphQuery,
 } from "@repo-prism/shared";
 import { execFileSync } from "node:child_process";
+import { createHash } from "node:crypto";
 import { existsSync, readFileSync } from "node:fs";
 import { mkdir, readFile, writeFile } from "node:fs/promises";
 import { dirname, join as joinPath } from "node:path";
@@ -125,6 +145,14 @@ import {
 import { loadPrismConfigSync } from "./prism-config-load.js";
 import { readChangedPaths, type ChangedPaths } from "./git/changed-paths.js";
 import {
+  TRACE_GIT_CAP,
+  commitsForLine,
+  enclosingSymbol,
+  matchRepoPath,
+  parseStackTrace,
+  trackedFiles,
+} from "./trace.js";
+import {
   addPrismToGitignore,
   checkPrismGitignore,
   type PrismGitignoreStatus,
@@ -138,6 +166,10 @@ import {
 import type { CoChangePartner } from "./git/co-change.js";
 import type { IndexWorkspaceOptions, PrismEnginePorts } from "./ports.js";
 import { feedbackScores } from "@repo-prism/shared/feedback-store";
+import { pastMissReasons } from "./git/outcomes.js";
+
+/** Risk added to a reviewed file with a recorded past miss (M-105). */
+const PAST_MISS_RISK = 20;
 
 /**
  * Coarse path → domain keyword heuristics for `explainArea` (M-048 Phase 5).
@@ -225,7 +257,16 @@ export type ReviewChangesInput = {
   readonly paths: readonly string[];
   /** Diff base label to stamp on the report (display only). */
   readonly base?: string;
+  /** Lens the review runs with; picks `lens:<id>` add-ons (ADR-0071). */
+  readonly lens?: string;
+  /** Ask for the independent second pass even below high risk. */
+  readonly deep?: boolean;
+  /** Host for the no-double-load rule; read from `env` when omitted. */
+  readonly host?: GuidelineHost;
+  readonly env?: NodeJS.ProcessEnv;
 };
+
+export type { GuidelinesInput } from "./guidelines.js";
 
 export type PrismWorkspace = {
   readonly rootPath: string;
@@ -268,6 +309,12 @@ export type PrismWorkspace = {
   prepareChange(input: {
     readonly task: string;
     readonly budget?: number;
+    /**
+     * Answer from the last snapshot whose graphs are already built (marked
+     * `indexStale`) instead of building them for a newer one. The prompt hook
+     * uses this so it never waits on a post-reindex graph build (M-101).
+     */
+    readonly allowStale?: boolean;
   }): Promise<Result<PrepareChange, PrismError>>;
   /** Queueable findings from the last index (M-071 L1). */
   listFindings(): Result<{ findings: readonly FindingRef[] }, PrismError>;
@@ -317,6 +364,12 @@ export type PrismWorkspace = {
   notifyWatchPaths(input: NotifyWatchPathsInput): Result<void, PrismError>;
   getIndexFreshness(): Result<IndexFreshness, PrismError>;
   getDna(): Promise<Result<DnaReport, PrismError>>;
+  /**
+   * What Prism detected and will use, no config needed (M-109, F4): languages
+   * with their parse confidence, package manager, test runners, checks.
+   * Requires `index()`.
+   */
+  getSetupReport(): Promise<Result<SetupReport, PrismError>>;
   /**
    * Workspace stack rollup, or a single package profile when `packageId`
    * / session selection is set (M-041 Mono-v1).
@@ -372,6 +425,13 @@ export type PrismWorkspace = {
   getPrismGitignoreStatus(): Promise<PrismGitignoreStatus>;
   /** Add `.prism/` to the workspace `.gitignore`. A write, so never implicit. */
   addPrismToGitignore(): Promise<PrismGitignoreStatus>;
+  /**
+   * Error to code (M-108 C6): each frame of a pasted stack trace or CI log
+   * (JS/TS, Python, Go, Java/Kotlin, C#, Ruby, PHP, Rust) placed in this repo
+   * — file, line, enclosing symbol, recent local commits on that line — and
+   * the blast radius of the innermost in-repo frame. Requires `index()`.
+   */
+  traceToCode(text: string): Promise<Result<TraceToCode, PrismError>>;
   blastRadius(input: {
     kind: "file" | "symbol";
     id: string;
@@ -431,6 +491,12 @@ export type PrismWorkspace = {
   reviewChanges(
     input: ReviewChangesInput,
   ): Promise<Result<ChangeReviewReport, PrismError>>;
+  /**
+   * The repo's guidelines for one mode (M-103): CONTRIBUTING, ADRs, agent
+   * rule files, lint configs, and the owner's saved ones, most specific
+   * first, within a token budget. Needs no index.
+   */
+  guidelines(input?: GuidelinesInput): Result<GuidelineDigest, PrismError>;
   /**
    * Deterministic module/folder summary (M-048 Phase 5): domain overlap from
    * DNA signals, dependency in/out degree, and local git ownership. Requires
@@ -519,6 +585,27 @@ function importedPackageRoots(snapshot: IndexSnapshot): Set<string> {
 }
 
 /** Entry points per snapshot identity (plan §4.4); recomputed on re-index. */
+/** Files stack detection reads: manifests, lockfiles and tool configs. */
+const MANIFEST_RE =
+  /(^|\/)([^/]+\.(json|jsonc|toml|mod|xml|gradle|kts|ya?ml|cfg|lock|txt)|Dockerfile|Gemfile|Podfile)$/;
+const manifestKeys = new WeakMap<IndexSnapshot, string>();
+
+/**
+ * Hash of the snapshot's manifest files (M-101): stack facts change with a
+ * manifest, not with every reindex, so `getDna` reruns only when this does.
+ */
+export function manifestKey(snapshot: IndexSnapshot): string {
+  const hit = manifestKeys.get(snapshot);
+  if (hit !== undefined) return hit;
+  const hash = createHash("sha256");
+  for (const file of snapshot.files)
+    if (MANIFEST_RE.test(file.path))
+      hash.update(`${file.path}\0${file.contentHash ?? ""}\n`);
+  const key = hash.digest("hex");
+  manifestKeys.set(snapshot, key);
+  return key;
+}
+
 const entryPointsCache = new WeakMap<IndexSnapshot, EntryPoints>();
 
 function entryPointsFor(snapshot: IndexSnapshot): EntryPoints {
@@ -630,10 +717,14 @@ function impactContextFor(
   const softKey = `${snapshot.rootPath}\0${snapshot.indexedAt}\0${inventoryPaths.length}`;
   if (softCache.key !== softKey || !softCache.value) {
     softCache.key = softKey;
-    softCache.value = buildSoftImpactIndex({
+    const built = buildSoftImpactIndex({
       workspaceRoot: snapshot.rootPath,
       filePaths: inventoryPaths,
     });
+    softCache.value = {
+      ...built,
+      edges: [...built.edges, ...assetImportEdges(snapshot.files)],
+    };
   }
   const soft = softCache.value;
   const softEdges = soft.edges;
@@ -755,9 +846,11 @@ export function createWorkspace(options: {
     return index ? { coChange: (path) => index.partners(path) } : {};
   };
   let frameworksCache: {
-    at: string | null;
+    at: string;
     value: readonly string[];
   } | null = null;
+  /** The last snapshot Prepare built its graphs for (`allowStale`). */
+  let warmSnapshot: IndexSnapshot | null = null;
   const softImpactCache: {
     key: string | null;
     value: ReturnType<typeof buildSoftImpactIndex> | null;
@@ -947,27 +1040,6 @@ export function createWorkspace(options: {
     }
     return ok(lastSnapshot);
   };
-  /**
-   * Impact gate plus the plan §4.6 language gate for a target: an
-   * unsupported-language target, or a repo under 20% TS/JS, is
-   * `PRISM_UNSUPPORTED (reason: language)` — never a guessed answer.
-   */
-  const ensureSupported = (target?: {
-    kind: string;
-    id: string;
-    path?: string;
-  }): Result<IndexSnapshot, PrismError> => {
-    const gate = ensureImpact();
-    if (!gate.ok) return gate;
-    const targetPath =
-      target?.path ?? (target?.kind === "file" ? target.id : undefined);
-    const refusal = languageGate(
-      gate.value.files.map((f) => f.path),
-      targetPath,
-    );
-    return refusal ? err(refusal) : gate;
-  };
-
   const ensureStack = (): Result<
     NonNullable<PrismEnginePorts["stack"]>,
     PrismError
@@ -1333,6 +1405,77 @@ export function createWorkspace(options: {
         }),
       );
     },
+    async getSetupReport() {
+      const gate = ensureImpact();
+      if (!gate.ok) return gate;
+      const dna = await this.getDna();
+      if (!dna.ok) return dna;
+      const counts = new Map<
+        string,
+        { files: number; text: number; sample: string }
+      >();
+      for (const f of gate.value.files) {
+        if (f.status !== "analyzed") continue;
+        const language = languageLabelOf(f.path);
+        const row = counts.get(language) ?? {
+          files: 0,
+          text: 0,
+          sample: f.path,
+        };
+        row.files += 1;
+        if (parseConfidenceOf(f.pluginId) === "text") row.text += 1;
+        counts.set(language, row);
+      }
+      const plan = await resolveVerifyPlan(rootPath);
+      const pm = dna.value.packageManager ?? workspacePackageManager(rootPath);
+      // Non-JS stacks (M-108): one file per language finds each project and
+      // the checks it would run, the same resolver the receipt uses.
+      const stacks = resolveStackChecks(
+        rootPath,
+        [...counts]
+          .filter(([language]) => language !== "TypeScript/JavaScript")
+          .map(([, row]) => row.sample),
+      );
+      const where = (cwd: string) => (cwd ? ` (in ${cwd})` : "");
+      return ok({
+        languages: [...counts]
+          .map(([language, row]) => ({
+            language,
+            files: row.files,
+            confidence: row.text > 0 ? ("text" as const) : ("parsed" as const),
+          }))
+          .sort(
+            (a, b) => b.files - a.files || a.language.localeCompare(b.language),
+          ),
+        ...(dna.value.packageManager
+          ? { packageManager: dna.value.packageManager }
+          : {}),
+        testRunners: dna.value.testRunners,
+        frameworks: dna.value.frameworks,
+        checks: [
+          ...plan.steps.map((step) => ({ cwd: "", stack: null, step })),
+          ...stacks.flatMap((g) =>
+            g.steps.map((step) => ({ cwd: g.cwd, stack: g.stack, step })),
+          ),
+        ].map(({ cwd, stack, step }) => ({
+          name: stack ? `${stack} ${step.name}` : step.name,
+          command: `${
+            step.kind === "package-script"
+              ? `${pm} run ${step.script}`
+              : step.argv.join(" ")
+          }${where(cwd)}`,
+        })),
+        missingChecks: [
+          ...plan.absent,
+          ...stacks.flatMap((g) =>
+            g.skipped.map((c) => ({
+              name: `${g.stack} ${c.name}`,
+              reason: c.reason,
+            })),
+          ),
+        ],
+      });
+    },
     async getStackProfile(profileOptions) {
       const rollup = await loadWorkspaceRollup();
       if (!rollup.ok) return rollup;
@@ -1433,10 +1576,10 @@ export function createWorkspace(options: {
           ),
         );
       }
-      const languageRefusal = languageGate(
-        lastSnapshot.files.map((f) => f.path),
-      );
-      if (languageRefusal) return err(languageRefusal);
+      const current = lastSnapshot;
+      const snapshot =
+        input.allowStale && warmSnapshot ? warmSnapshot : current;
+      const stale = snapshot !== current;
       const task = input.task.trim();
       if (!task) {
         return err(
@@ -1446,41 +1589,64 @@ export function createWorkspace(options: {
           ),
         );
       }
-      const git = gitSignalsFor(lastSnapshot);
+      const git = gitSignalsFor(snapshot);
       if (git && gitFilesCache?.from !== git) {
         gitFilesCache = { from: git, files: [...git.signals.values()] };
       }
       const gitFiles = git ? gitFilesCache?.files : undefined;
-      // Stack detection walks the tree; a manifest edit reindexes, which
-      // changes `lastIndexedAt` and so refreshes this.
-      if (!frameworksCache || frameworksCache.at !== lastIndexedAt) {
+      // Stack detection walks the tree: rerun it only when a manifest changed.
+      const manifests = manifestKey(snapshot);
+      if (!frameworksCache || frameworksCache.at !== manifests) {
         const dna = await this.getDna();
         frameworksCache = {
-          at: lastIndexedAt,
+          at: manifests,
           value: dna.ok ? dna.value.frameworks : [],
         };
       }
       const frameworks = frameworksCache.value;
-      const memories = await loadWorkspaceMemories(lastSnapshot.rootPath);
+      const memories = await loadWorkspaceMemories(snapshot.rootPath);
       const prepared = buildPrepareChange({
-        snapshot: lastSnapshot,
+        snapshot,
         task,
         ...(input.budget !== undefined ? { budget: input.budget } : {}),
         ...(gitFiles && gitFiles.length > 0 ? { gitFiles } : {}),
-        ...coChangeFor(lastSnapshot),
+        ...coChangeFor(snapshot),
         ...(frameworks.length > 0 ? { frameworks } : {}),
         ...(memories.length > 0 ? { memories } : {}),
-        ...(watchStatus !== "fresh" ? { indexStale: true } : {}),
-        testRuns: packTestRuns(lastSnapshot),
+        ...(stale || watchStatus !== "fresh" ? { indexStale: true } : {}),
+        testRuns: packTestRuns(snapshot),
         ...(() => {
-          const scores = feedbackScores(lastSnapshot.rootPath, task);
+          const scores = feedbackScores(snapshot.rootPath, task);
           if (scores.size === 0) return {};
           return {
             feedback: (path: string) => scores.get(path) ?? 0,
           };
         })(),
       });
-      return ok(prepared);
+      if (!stale) warmSnapshot = snapshot;
+      const missed = await pastMissReasons(lastSnapshot.rootPath);
+      const withMisses =
+        missed.size === 0
+          ? prepared
+          : {
+              ...prepared,
+              pack: {
+                ...prepared.pack,
+                files: prepared.pack.files.map((file) => {
+                  const reason = missed.get(file.path);
+                  return reason
+                    ? { ...file, why: [...file.why, reason] }
+                    : file;
+                }),
+              },
+            };
+      return ok(
+        withParseConfidence(
+          withMisses,
+          lastSnapshot.files,
+          withMisses.pack.files.map((f) => f.path),
+        ),
+      );
     },
     listFindings() {
       const gate = ensureOpen();
@@ -1686,10 +1852,83 @@ export function createWorkspace(options: {
         days: git.days,
       });
     },
-    async blastRadius(input) {
-      const gate = ensureSupported(input);
+    async traceToCode(text) {
+      const gate = ensureImpact();
       if (!gate.ok) return gate;
-      return computeBlastRadius(
+      const snapshot = gate.value;
+      const parsed = parseStackTrace(text);
+      const notes: string[] = [];
+      if (parsed.length === 0) {
+        notes.push("No stack frames found in the text.");
+        return ok({ frames: [], notes } satisfies TraceToCode);
+      }
+      const repoFiles = [
+        ...new Set([
+          ...snapshot.files.map((f) => f.path),
+          ...trackedFiles(rootPath),
+        ]),
+      ];
+      let gitCalls = 0;
+      const frames: TraceFrame[] = parsed.map((frame) => {
+        const path = matchRepoPath(frame.file, rootPath, repoFiles);
+        if (!path) return { ...frame, inRepo: false, commits: [] };
+        const symbol = enclosingSymbol(snapshot, path, frame.line);
+        const commits =
+          gitCalls++ < TRACE_GIT_CAP
+            ? commitsForLine(rootPath, path, frame.line)
+            : [];
+        return {
+          ...frame,
+          inRepo: true,
+          path,
+          ...(symbol ? { symbol } : {}),
+          commits,
+        };
+      });
+      if (gitCalls > TRACE_GIT_CAP) {
+        notes.push(
+          `Commits looked up for the first ${TRACE_GIT_CAP} in-repo frames only.`,
+        );
+      }
+      // Python prints the innermost call last; every other runtime prints it first.
+      const order = frames.map((_, i) => i);
+      if (frames[0]?.language === "python") order.reverse();
+      const top = order.find((i) => frames[i]!.inRepo);
+      if (top === undefined) {
+        notes.push("No frame matches a file in this repository.");
+        return ok({ frames, notes } satisfies TraceToCode);
+      }
+      const topFrame = frames[top]!;
+      const target = topFrame.symbol
+        ? {
+            kind: "symbol" as const,
+            id: topFrame.symbol.name,
+            path: topFrame.path!,
+          }
+        : { kind: "file" as const, id: topFrame.path! };
+      const supported = ensureImpact();
+      const blast = supported.ok
+        ? computeBlastRadius(
+            target,
+            impactContextFor(
+              supported.value,
+              target.kind === "symbol",
+              softImpactCache,
+            ),
+          )
+        : supported;
+      if (!blast.ok) notes.push(`No blast radius: ${blast.error.message}`);
+      return ok({
+        frames,
+        top,
+        ...(blast.ok ? { blast: blast.value } : {}),
+        notes,
+      } satisfies TraceToCode);
+    },
+    async blastRadius(input) {
+      const gate = ensureImpact();
+      if (!gate.ok) return gate;
+      const report = computeBlastRadius(
         input,
         impactContextFor(
           gate.value,
@@ -1698,9 +1937,16 @@ export function createWorkspace(options: {
           input.intent,
         ),
       );
+      if (!report.ok) return report;
+      return ok(
+        withParseConfidence(report.value, gate.value.files, [
+          report.value.origin.path ?? report.value.origin.id,
+          ...report.value.affectedFiles.map((f) => f.path),
+        ]),
+      );
     },
     async safeDelete(input) {
-      const gate = ensureSupported(input);
+      const gate = ensureImpact();
       if (!gate.ok) return gate;
       return computeSafeDelete(
         input,
@@ -1708,7 +1954,7 @@ export function createWorkspace(options: {
       );
     },
     async renameImpact(input) {
-      const gate = ensureSupported(input);
+      const gate = ensureImpact();
       if (!gate.ok) return gate;
       return computeRenameImpact(
         input,
@@ -1716,7 +1962,7 @@ export function createWorkspace(options: {
       );
     },
     async testImpact(input) {
-      const gate = ensureSupported(input);
+      const gate = ensureImpact();
       if (!gate.ok) return gate;
       return computeTestImpact(input, {
         ...impactContextFor(
@@ -1741,24 +1987,17 @@ export function createWorkspace(options: {
       });
     },
     async reviewChanges(input) {
-      const gate = ensureSupported();
+      const gate = ensureImpact();
       if (!gate.ok) return gate;
       const context = {
         ...impactContextFor(gate.value, false, softImpactCache),
         ...coChangeFor(gate.value),
       };
-      const inventory = gate.value.files.map((f) => f.path);
-      const unsupported: { path: string; message: string }[] = [];
       const paths = [
         ...new Set(
           input.paths.map((p) => p.replace(/\\/g, "/").replace(/^\.\//, "")),
         ),
-      ].filter((path) => {
-        // Plan §4.6 / RC-6: unsupported-language paths are listed, not analysed.
-        const refusal = languageGate(inventory, path);
-        if (refusal) unsupported.push({ path, message: refusal.message });
-        return refusal === null;
-      });
+      ];
       // RC-3: a huge diff analyses the 100 source files with the most
       // importers, plus operational files (workflows, vercel.json) that
       // nothing imports. Those decide what runs, so dropping them hides
@@ -1788,8 +2027,10 @@ export function createWorkspace(options: {
         judgments.push(...judgeOperational(path, text));
       }
       const items: ChangeReviewItem[] = [];
+      const missed = await pastMissReasons(rootPath);
       const callersOf = new Map<string, string[]>();
       const testsOf = new Map<string, string[]>();
+      const calleesOf = calleesByFile(buildDependencyGraph(gate.value).graph);
       for (const path of analysed) {
         // A deleted or unindexed file must not abort the review. The code
         // reading and the reach report still run for the files that resolve.
@@ -1814,7 +2055,10 @@ export function createWorkspace(options: {
         );
         items.push({
           path: blast.value.origin.path ?? path,
-          risk: blast.value.risk,
+          // M-105: a file where a change Prism passed was later reverted or fixed.
+          risk: missed.has(path)
+            ? Math.min(100, blast.value.risk + PAST_MISS_RISK)
+            : blast.value.risk,
           affectedFilesCount: blast.value.affectedFiles.length,
           ...(blast.value.hardAffectedCount !== undefined
             ? { hardAffectedCount: blast.value.hardAffectedCount }
@@ -1847,7 +2091,6 @@ export function createWorkspace(options: {
         totalAffectedFiles,
         totalTestsAffected,
         totalBreakingChanges,
-        ...(unsupported.length > 0 ? { unsupported } : {}),
         ...(selected.truncated ? { truncated: selected.truncated } : {}),
         ...(judgments.length > 0 ? { judgments } : {}),
         reading: buildCodeReading({
@@ -1857,7 +2100,10 @@ export function createWorkspace(options: {
             callers: callersOf.get(item.path) ?? [],
             tests:
               testsOf.get(item.path) ?? item.testsLikelyAffected.slice(0, 5),
+            callees: calleesOf(item.path),
           })),
+          deep: input.deep === true || riskToBand(overallRisk) === "high",
+          ...(await reviewGuidance(rootPath, input, riskToBand(overallRisk))),
           proven: judgments
             .filter((item) => item.riskIfSkipped === "high")
             .map((item) => ({
@@ -1869,6 +2115,9 @@ export function createWorkspace(options: {
         }),
         ...(input.paths.length === 0 ? { message: "nothing changed" } : {}),
       } satisfies ChangeReviewReport);
+    },
+    guidelines(input = {}) {
+      return ok(repoGuidelines(rootPath, input));
     },
     repoMap(opts = {}) {
       const gate = ensureOpen();
@@ -2229,4 +2478,73 @@ function readHeadFile(rootPath: string, path: string): string | null {
   } catch {
     return null;
   }
+}
+
+const CALLEES_PER_FILE = 8;
+
+/**
+ * What each file calls in other files, read from the import graph:
+ * `path#name` for each value it imports (type-only imports are left out).
+ */
+function calleesByFile(graph: {
+  readonly edges: readonly {
+    readonly from: string;
+    readonly to: string;
+    readonly attrs?: Record<string, unknown> | undefined;
+  }[];
+}): (path: string) => string[] {
+  const byFile = new Map<string, string[]>();
+  for (const edge of graph.edges) {
+    if (!edge.from.startsWith("file:") || !edge.to.startsWith("file:"))
+      continue;
+    if (edge.attrs?.typeOnly === true) continue;
+    const from = edge.from.slice("file:".length);
+    const to = edge.to.slice("file:".length);
+    const names = (
+      (edge.attrs?.imported ?? edge.attrs?.specifiers ?? []) as unknown[]
+    ).filter(
+      (name): name is string => typeof name === "string" && name !== "*",
+    );
+    const list = byFile.get(from) ?? [];
+    list.push(...(names.length > 0 ? names.map((n) => `${to}#${n}`) : [to]));
+    byFile.set(from, list);
+  }
+  return (path) =>
+    [...new Set(byFile.get(path) ?? [])].slice(0, CALLEES_PER_FILE);
+}
+
+/**
+ * The review's guidelines and add-ons (M-103 C2/C3). Add-ons come from
+ * `prism.setup.json` and from the lenses this review runs with; they end the
+ * brief and never replace Prism's own pass (ADR-0071).
+ */
+async function reviewGuidance(
+  rootPath: string,
+  input: ReviewChangesInput,
+  band: RiskBand,
+): Promise<{ guidelines: string[]; addons: string[] }> {
+  const env = input.env ?? process.env;
+  const host = input.host ?? detectGuidelineHost(env);
+  const guidelines = guidelinesForMode(
+    guidelineEntries(rootPath, { host, env }),
+    "review",
+  ).lines;
+  const store = await readLensStore(rootPath, env);
+  const enabled = (
+    store.lenses.length > 0 ? store.lenses : DEFAULT_LENSES
+  ).filter((lens) => lens.enabled);
+  const active = input.lens
+    ? enabled.filter((lens) => lens.id === input.lens)
+    : enabled;
+  const lenses = active.map((lens) => lens.id);
+  const picked = [
+    ...selectReviewAddons(readSetupGuidance(rootPath).addons, { lenses, band }),
+    ...active.flatMap((lens) =>
+      selectReviewAddons(lens.addons ?? [], { lenses, band }),
+    ),
+  ];
+  const addons = reviewAddonLines(picked, (skill) =>
+    skillInstalled(rootPath, skill, { host, env }),
+  );
+  return { guidelines, addons };
 }

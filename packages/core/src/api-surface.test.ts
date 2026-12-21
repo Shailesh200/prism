@@ -41,9 +41,11 @@ const WORKSPACE_METHODS = [
   "getKnowledgeGraph",
   "getPrismGitignoreStatus",
   "getSelectedPackage",
+  "getSetupReport",
   "getStackProfile",
   "graph",
   "guardSession",
+  "guidelines",
   "index",
   "listFindings",
   "listLandmarks",
@@ -64,6 +66,7 @@ const WORKSPACE_METHODS = [
   "status",
   "stopWatch",
   "testImpact",
+  "traceToCode",
   "unmuteFinding",
 ] as const;
 

@@ -1,11 +1,21 @@
 /** @repo-prism/core — public SDK façade (only supported integration surface). */
 
 export { Prism, type PrismClient, type PrismClientOptions } from "./prism.js";
+export { openCachedRepository } from "./cached-workspace.js";
 export {
   listIndexedWorkspaces,
   type IndexedWorkspace,
 } from "./indexed-roots.js";
 export { readChangedPaths, type ChangedPaths } from "./git/changed-paths.js";
+export {
+  OUTCOME_WINDOW_DAYS,
+  outcomeKind,
+  parseUnifiedHunks,
+  pastMissReasons,
+  readDiffRanges,
+  scanOutcomes,
+  type OutcomeScan,
+} from "./git/outcomes.js";
 export type { PrismGitignoreStatus } from "./git/prism-gitignore.js";
 export { loadPrismConfig, loadPrismConfigSync } from "./prism-config-load.js";
 export { writePrismConfig } from "./prism-config-write.js";
@@ -18,6 +28,7 @@ export {
   type KnowledgeGraphView,
   type NotifyWatchPathsInput,
   type PrismWorkspace,
+  type GuidelinesInput,
   type ReviewChangesInput,
   type StartWatchOptions,
   type WorkspacePackageInfo,
@@ -78,3 +89,13 @@ export type {
 } from "./ports.js";
 export { PRISM_API_LEVEL, PRISM_CORE_VERSION } from "./version.js";
 export type { GraphExportResult } from "./graph-export.js";
+export { repoGuidelines } from "./guidelines.js";
+export {
+  addManualGuideline,
+  manualGuidelinesPath,
+  readManualGuidelines,
+  readSetupGuidance,
+  removeManualGuideline,
+  type GuidelineDigest,
+  type GuidelineHost,
+} from "@repo-prism/intelligence";

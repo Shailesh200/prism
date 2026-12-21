@@ -22,7 +22,7 @@ import {
   type Result,
   err,
 } from "@repo-prism/shared";
-import { daemonBuildId } from "../daemon-attach.js";
+import { daemonBuildId, repairDaemonForHook } from "../daemon-attach.js";
 import { workspacePrismDir } from "@repo-prism/shared/prism-home";
 import { receiptFeedback, renderReceipt } from "./receipt.js";
 import { createReceiptService } from "./receipt-service.js";
@@ -100,6 +100,9 @@ export async function autoPrepare(
     ? {
         via: "daemon",
         call: (request, budget) => daemon(root, request, budget),
+        ...(options.daemon === undefined
+          ? { onUnavailable: (cause) => repairDaemonForHook(cause, env) }
+          : {}),
       }
     : {
         via: "in-process",
