@@ -9,7 +9,11 @@
  */
 import { readFileSync } from "node:fs";
 import { join } from "node:path";
-import { isTestPath, type IndexedFile, type IndexSnapshot } from "@repo-prism/shared";
+import {
+  isTestPath,
+  type IndexedFile,
+  type IndexSnapshot,
+} from "@repo-prism/shared";
 import { resolveRelativePath } from "./resolve.js";
 
 /** Plugin ids resolved here instead of by the TypeScript resolver. */
@@ -60,7 +64,8 @@ const TYPE_KINDS = new Set([
   "function",
 ]);
 
-const dirOf = (p: string) => (p.includes("/") ? p.slice(0, p.lastIndexOf("/")) : "");
+const dirOf = (p: string) =>
+  p.includes("/") ? p.slice(0, p.lastIndexOf("/")) : "";
 const joinPath = (...parts: string[]) => parts.filter(Boolean).join("/");
 
 function readText(root: string, path: string): string | null {
@@ -71,7 +76,13 @@ function readText(root: string, path: string): string | null {
   }
 }
 
-function edge(ctx: Ctx, from: string, to: string, source: string, imported?: readonly string[]) {
+function edge(
+  ctx: Ctx,
+  from: string,
+  to: string,
+  source: string,
+  imported?: readonly string[],
+) {
   if (from === to) return;
   ctx.edges.push({
     fromPath: from,
@@ -124,7 +135,11 @@ function resolvePython(ctx: Ctx, files: readonly IndexedFile[]) {
   }
   const moduleFile = (base: string, dotted: string): string | null => {
     const rel = dotted.split(".").filter(Boolean).join("/");
-    for (const c of [`${joinPath(base, rel)}.py`, `${joinPath(base, rel)}/__init__.py`, `${joinPath(base, rel)}.pyi`]) {
+    for (const c of [
+      `${joinPath(base, rel)}.py`,
+      `${joinPath(base, rel)}/__init__.py`,
+      `${joinPath(base, rel)}.pyi`,
+    ]) {
       if (ctx.paths.has(c)) return c;
     }
     return null;
@@ -150,16 +165,18 @@ function resolvePython(ctx: Ctx, files: readonly IndexedFile[]) {
           const sub = moduleFile(base, mod ? `${mod}.${n}` : n);
           if (sub) subs.add(sub);
         }
-        whole = subs.size === names.length && names.length > 0
-          ? null
-          : mod
-            ? moduleFile(base, mod)
-            : dots > 0
-              ? moduleFile(base, "__init__")
-              : null;
+        whole =
+          subs.size === names.length && names.length > 0
+            ? null
+            : mod
+              ? moduleFile(base, mod)
+              : dots > 0
+                ? moduleFile(base, "__init__")
+                : null;
         if (whole || subs.size > 0) break;
       }
-      if (!whole && subs.size === 0) miss(ctx, file.path, imp.source, dots === 0);
+      if (!whole && subs.size === 0)
+        miss(ctx, file.path, imp.source, dots === 0);
       for (const h of subs) edge(ctx, file.path, h, imp.source);
       if (whole) edge(ctx, file.path, whole, imp.source, names);
     }
@@ -191,23 +208,34 @@ function resolveGo(ctx: Ctx, files: readonly IndexedFile[]) {
     const d = dirOf(f.path);
     byDir.set(d, [...(byDir.get(d) ?? []), f]);
   }
-  const sources = (dir: string) => (byDir.get(dir) ?? []).filter((f) => !f.path.endsWith("_test.go"));
+  const sources = (dir: string) =>
+    (byDir.get(dir) ?? []).filter((f) => !f.path.endsWith("_test.go"));
   for (const file of files) {
     const names = referencedNames(file);
     for (const imp of file.imports) {
-      const mod = modules.find((m) => imp.source === m.name || imp.source.startsWith(`${m.name}/`));
-      const dir = mod ? joinPath(mod.dir, imp.source.slice(mod.name.length + 1)) : null;
+      const mod = modules.find(
+        (m) => imp.source === m.name || imp.source.startsWith(`${m.name}/`),
+      );
+      const dir = mod
+        ? joinPath(mod.dir, imp.source.slice(mod.name.length + 1))
+        : null;
       const targets = dir === null ? [] : sources(dir);
       if (targets.length === 0) {
         miss(ctx, file.path, imp.source, mod === undefined);
         continue;
       }
-      for (const t of narrow(targets, names)) edge(ctx, file.path, t.path, imp.source);
+      for (const t of narrow(targets, names))
+        edge(ctx, file.path, t.path, imp.source);
     }
     // Files of one package see each other's declarations without imports.
-    const siblings = sources(dirOf(file.path)).filter((f) => f.path !== file.path);
-    const used = siblings.filter((s) => s.symbols.some((sym) => sym.kind !== "package" && names.has(sym.name)));
-    const targets = file.path.endsWith("_test.go") && used.length === 0 ? siblings : used;
+    const siblings = sources(dirOf(file.path)).filter(
+      (f) => f.path !== file.path,
+    );
+    const used = siblings.filter((s) =>
+      s.symbols.some((sym) => sym.kind !== "package" && names.has(sym.name)),
+    );
+    const targets =
+      file.path.endsWith("_test.go") && used.length === 0 ? siblings : used;
     for (const t of targets) edge(ctx, file.path, t.path, "(same package)");
   }
 }
@@ -232,7 +260,16 @@ function indexScopes(files: readonly IndexedFile[], sep: string): ScopeIndex {
   const scopeFiles = new Map<string, IndexedFile[]>();
   for (const f of files) {
     const scopes = f.symbols.filter((s) => SCOPE_KINDS.has(s.kind));
-    const fileScope = scopes.find((s) => !f.symbols.some((o) => o !== s && o.start >= s.start && o.end <= s.end && !SCOPE_KINDS.has(o.kind)));
+    const fileScope = scopes.find(
+      (s) =>
+        !f.symbols.some(
+          (o) =>
+            o !== s &&
+            o.start >= s.start &&
+            o.end <= s.end &&
+            !SCOPE_KINDS.has(o.kind),
+        ),
+    );
     for (const s of f.symbols) {
       if (!TYPE_KINDS.has(s.kind)) continue;
       const inner = scopes
@@ -249,7 +286,9 @@ function indexScopes(files: readonly IndexedFile[], sep: string): ScopeIndex {
 }
 
 /** `.csproj` projects: file → the files of projects it may use (own + referenced). */
-function csprojVisibility(ctx: Ctx): ((from: string, to: string) => boolean) | null {
+function csprojVisibility(
+  ctx: Ctx,
+): ((from: string, to: string) => boolean) | null {
   const projects = ctx.allPaths.filter((p) => p.endsWith(".csproj"));
   if (projects.length === 0) return null;
   const refs = new Map<string, string[]>();
@@ -258,13 +297,19 @@ function csprojVisibility(ctx: Ctx): ((from: string, to: string) => boolean) | n
     const out: string[] = [];
     for (const m of text.matchAll(/<ProjectReference\s+Include="([^"]+)"/g)) {
       const inc = m[1]!.replace(/\\/g, "/");
-      const target = resolveRelativePath(p, inc.startsWith(".") ? inc : `./${inc}`);
+      const target = resolveRelativePath(
+        p,
+        inc.startsWith(".") ? inc : `./${inc}`,
+      );
       if (target) out.push(target);
     }
     refs.set(p, out);
   }
-  const dirs = projects.map((p) => ({ p, dir: dirOf(p) })).sort((a, b) => b.dir.length - a.dir.length);
-  const projectOf = (file: string) => dirs.find(({ dir }) => !dir || file.startsWith(`${dir}/`))?.p;
+  const dirs = projects
+    .map((p) => ({ p, dir: dirOf(p) }))
+    .sort((a, b) => b.dir.length - a.dir.length);
+  const projectOf = (file: string) =>
+    dirs.find(({ dir }) => !dir || file.startsWith(`${dir}/`))?.p;
   const reach = (start: string): Set<string> => {
     const seen = new Set<string>();
     const stack = [start];
@@ -292,10 +337,16 @@ function psr4(ctx: Ctx): { prefix: string; dir: string }[] {
   for (const p of ctx.allPaths) {
     if (!/(^|\/)composer\.json$/.test(p) || p.includes("vendor/")) continue;
     try {
-      const json = JSON.parse(readText(ctx.root, p) ?? "{}") as Record<string, { "psr-4"?: Record<string, string | string[]> }>;
+      const json = JSON.parse(readText(ctx.root, p) ?? "{}") as Record<
+        string,
+        { "psr-4"?: Record<string, string | string[]> }
+      >;
       for (const section of ["autoload", "autoload-dev"]) {
-        for (const [prefix, dirs] of Object.entries(json[section]?.["psr-4"] ?? {})) {
-          for (const d of [dirs].flat()) out.push({ prefix, dir: joinPath(dirOf(p), d.replace(/\/$/, "")) });
+        for (const [prefix, dirs] of Object.entries(
+          json[section]?.["psr-4"] ?? {},
+        )) {
+          for (const d of [dirs].flat())
+            out.push({ prefix, dir: joinPath(dirOf(p), d.replace(/\/$/, "")) });
         }
       }
     } catch {
@@ -305,13 +356,20 @@ function psr4(ctx: Ctx): { prefix: string; dir: string }[] {
   return out.sort((a, b) => b.prefix.length - a.prefix.length);
 }
 
-function resolveScoped(ctx: Ctx, files: readonly IndexedFile[], lang: "java" | "csharp" | "php") {
+function resolveScoped(
+  ctx: Ctx,
+  files: readonly IndexedFile[],
+  lang: "java" | "csharp" | "php",
+) {
   const sep = lang === "php" ? "\\" : ".";
   const idx = indexScopes(files, sep);
   const visible = lang === "csharp" ? csprojVisibility(ctx) : null;
   const autoload = lang === "php" ? psr4(ctx) : [];
-  const topSegments = new Set([...idx.fqn.keys(), ...idx.scopeFiles.keys()].map((k) => k.split(sep)[0]));
-  const ok = (from: string) => (t: IndexedFile) => t.path !== from && (!visible || visible(from, t.path));
+  const topSegments = new Set(
+    [...idx.fqn.keys(), ...idx.scopeFiles.keys()].map((k) => k.split(sep)[0]),
+  );
+  const ok = (from: string) => (t: IndexedFile) =>
+    t.path !== from && (!visible || visible(from, t.path));
   for (const file of files) {
     const names = referencedNames(file);
     const keep = ok(file.path);
@@ -320,7 +378,10 @@ function resolveScoped(ctx: Ctx, files: readonly IndexedFile[], lang: "java" | "
       let targets: IndexedFile[] = [];
       if (src.endsWith(`${sep}*`)) {
         const scope = src.slice(0, -2);
-        targets = narrow(idx.scopeFiles.get(scope) ?? idx.fqn.get(scope) ?? [], names);
+        targets = narrow(
+          idx.scopeFiles.get(scope) ?? idx.fqn.get(scope) ?? [],
+          names,
+        );
       } else if (lang === "csharp" && idx.scopeFiles.has(src)) {
         targets = narrow(idx.scopeFiles.get(src)!, names);
       } else {
@@ -332,7 +393,9 @@ function resolveScoped(ctx: Ctx, files: readonly IndexedFile[], lang: "java" | "
         }
         if (targets.length === 0) {
           const rule = autoload.find((r) => `${src}\\`.startsWith(r.prefix));
-          const path = rule && `${joinPath(rule.dir, src.slice(rule.prefix.length).replace(/\\/g, "/"))}.php`;
+          const path =
+            rule &&
+            `${joinPath(rule.dir, src.slice(rule.prefix.length).replace(/\\/g, "/"))}.php`;
           const hit = path ? files.find((f) => f.path === path) : undefined;
           if (hit) targets = [hit];
         }
@@ -350,14 +413,26 @@ function resolveScoped(ctx: Ctx, files: readonly IndexedFile[], lang: "java" | "
     const scopes = [scope];
     if (lang === "csharp") {
       const parts = scope.split(".");
-      for (let k = parts.length - 1; k > 0; k -= 1) scopes.push(parts.slice(0, k).join("."));
+      for (let k = parts.length - 1; k > 0; k -= 1)
+        scopes.push(parts.slice(0, k).join("."));
     }
     for (const name of names) {
       const qualified = name.replace(/^\\/, "").replace(/::|\\/g, sep);
-      const direct = qualified.includes(sep) ? idx.fqn.get(qualified) ?? [] : [];
-      const local = scopes.flatMap((s) => idx.fqn.get(s ? `${s}${sep}${name}` : name) ?? []);
+      const direct = qualified.includes(sep)
+        ? (idx.fqn.get(qualified) ?? [])
+        : [];
+      const local = scopes.flatMap(
+        (s) => idx.fqn.get(s ? `${s}${sep}${name}` : name) ?? [],
+      );
       for (const t of [...direct, ...local].filter(keep)) {
-        edge(ctx, file.path, t.path, direct.includes(t) ? qualified : `(same ${lang === "java" ? "package" : "namespace"}) ${name}`);
+        edge(
+          ctx,
+          file.path,
+          t.path,
+          direct.includes(t)
+            ? qualified
+            : `(same ${lang === "java" ? "package" : "namespace"}) ${name}`,
+        );
       }
     }
   }
@@ -395,26 +470,45 @@ function resolveRust(ctx: Ctx, files: readonly IndexedFile[]) {
     crates.push({ dir: dirOf(p), ident: (pkg ?? "").replace(/-/g, "_") });
   }
   crates.sort((a, b) => b.dir.length - a.dir.length);
-  const crateOf = (path: string) => crates.find((c) => !c.dir || path.startsWith(`${c.dir}/`)) ?? { dir: "", ident: "" };
-  const rootFile = (dir: string) => [joinPath(dir, "src/lib.rs"), joinPath(dir, "src/main.rs")].find((p) => ctx.paths.has(p));
+  const crateOf = (path: string) =>
+    crates.find((c) => !c.dir || path.startsWith(`${c.dir}/`)) ?? {
+      dir: "",
+      ident: "",
+    };
+  const rootFile = (dir: string) =>
+    [joinPath(dir, "src/lib.rs"), joinPath(dir, "src/main.rs")].find((p) =>
+      ctx.paths.has(p),
+    );
   /** Module path of a file under `src/`: `src/a/b.rs` → [a, b]. */
   const modulePath = (path: string): { base: string; segs: string[] } => {
     const crate = crateOf(path);
     const src = joinPath(crate.dir, "src");
     if (!path.startsWith(`${src}/`)) return { base: dirOf(path), segs: [] };
-    const rel = path.slice(src.length + 1).replace(/\.rs$/, "").split("/");
+    const rel = path
+      .slice(src.length + 1)
+      .replace(/\.rs$/, "")
+      .split("/");
     const last = rel[rel.length - 1];
-    if (last === "mod" || (rel.length === 1 && (last === "lib" || last === "main"))) rel.pop();
+    if (
+      last === "mod" ||
+      (rel.length === 1 && (last === "lib" || last === "main"))
+    )
+      rel.pop();
     return { base: src, segs: rel };
   };
-  const fileFor = (base: string, segs: string[], self: string): string | null => {
+  const fileFor = (
+    base: string,
+    segs: string[],
+    self: string,
+  ): string | null => {
     for (let k = segs.length; k >= 0; k -= 1) {
       const rel = segs.slice(0, k).join("/");
       if (k === 0) {
         const r = rootFile(dirOf(base)) ?? null;
         return r && r !== self ? r : null;
       }
-      for (const c of [`${base}/${rel}.rs`, `${base}/${rel}/mod.rs`]) if (ctx.paths.has(c)) return c;
+      for (const c of [`${base}/${rel}.rs`, `${base}/${rel}/mod.rs`])
+        if (ctx.paths.has(c)) return c;
     }
     return null;
   };
@@ -434,7 +528,8 @@ function resolveRust(ctx: Ctx, files: readonly IndexedFile[]) {
         } else if (first === "self" || first === "super") {
           path = [...here.segs];
           let i = 0;
-          for (; segs[i] === "self" || segs[i] === "super"; i += 1) if (segs[i] === "super") path.pop();
+          for (; segs[i] === "self" || segs[i] === "super"; i += 1)
+            if (segs[i] === "super") path.pop();
           // `mod x;` in a.rs declares a/x.rs: the child of the file's module.
           path.push(...segs.slice(i));
           if (path.length === 0) continue; // `use super::*` in the crate root's own test module
@@ -449,7 +544,9 @@ function resolveRust(ctx: Ctx, files: readonly IndexedFile[]) {
         } else {
           // 2018 paths: a child module of this one, else another crate.
           path = [...here.segs, ...segs];
-          const hit = file.path.startsWith(`${joinPath(crate.dir, "src")}/`) && fileFor(base, path, file.path);
+          const hit =
+            file.path.startsWith(`${joinPath(crate.dir, "src")}/`) &&
+            fileFor(base, path, file.path);
           if (!hit || hit === rootFile(crate.dir)) {
             miss(ctx, file.path, use, true);
             continue;
@@ -484,17 +581,26 @@ function resolveRuby(ctx: Ctx, files: readonly IndexedFile[]) {
   }
   for (const file of files) {
     for (const imp of file.imports) {
-      const rel = imp.source.startsWith(".") ? resolveRelativePath(file.path, imp.source) : null;
-      const candidates = rel !== null
-        ? [rel, `${rel}.rb`]
-        : ["lib/", "", "app/", "spec/", "test/"].map((d) => `${d}${imp.source}.rb`);
+      const rel = imp.source.startsWith(".")
+        ? resolveRelativePath(file.path, imp.source)
+        : null;
+      const candidates =
+        rel !== null
+          ? [rel, `${rel}.rb`]
+          : ["lib/", "", "app/", "spec/", "test/"].map(
+              (d) => `${d}${imp.source}.rb`,
+            );
       const hit = candidates.find((c) => ctx.paths.has(c));
       if (hit) edge(ctx, file.path, hit, imp.source);
       else miss(ctx, file.path, imp.source, rel === null);
     }
     for (const r of file.references) {
       if (r.kind !== "type" && r.kind !== "extends") continue;
-      const key = r.name.replace(/^::/, "").split("::").map(underscore).join("/");
+      const key = r.name
+        .replace(/^::/, "")
+        .split("::")
+        .map(underscore)
+        .join("/");
       const exact = byKey.get(key);
       const byName = byBase.get(key.split("/").pop()!);
       const targets = exact ?? (byName?.length === 1 ? byName : []);
@@ -513,12 +619,19 @@ export function resolveLanguageImports(snapshot: IndexSnapshot): {
 } {
   const byLang = new Map<string, IndexedFile[]>();
   for (const f of snapshot.files) {
-    if (f.status !== "analyzed" || !f.pluginId || !TREE_SITTER_LANGUAGE_IDS.has(f.pluginId)) continue;
+    if (
+      f.status !== "analyzed" ||
+      !f.pluginId ||
+      !TREE_SITTER_LANGUAGE_IDS.has(f.pluginId)
+    )
+      continue;
     add(byLang, f.pluginId, f);
   }
   const ctx: Ctx = {
     root: snapshot.rootPath,
-    paths: new Set(snapshot.files.filter((f) => f.status === "analyzed").map((f) => f.path)),
+    paths: new Set(
+      snapshot.files.filter((f) => f.status === "analyzed").map((f) => f.path),
+    ),
     allPaths: snapshot.files.map((f) => f.path),
     edges: [],
     unresolved: [],

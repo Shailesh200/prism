@@ -341,7 +341,8 @@ function collectFileEdges(
       ...(e.imported ? { imported: [...e.imported] } : {}),
     });
   }
-  for (const u of languages.unresolved) unresolved.push({ ...u, kind: "import" });
+  for (const u of languages.unresolved)
+    unresolved.push({ ...u, kind: "import" });
 
   return {
     edges: edges.sort((a, b) => {

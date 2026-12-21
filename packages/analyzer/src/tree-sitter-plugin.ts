@@ -20,12 +20,7 @@
 import { readFileSync, readdirSync } from "node:fs";
 import { basename, join } from "node:path";
 import { fileURLToPath } from "node:url";
-import {
-  Language,
-  Parser,
-  Query,
-  type Node as TsNode,
-} from "web-tree-sitter";
+import { Language, Parser, Query, type Node as TsNode } from "web-tree-sitter";
 import {
   PrismErrorCode,
   type PrismError,
@@ -110,7 +105,10 @@ function extract(
   isExported: (header: string, name: string) => boolean,
 ): Extracted {
   // One symbol per name node; the earliest (most specific) pattern wins.
-  const byName = new Map<number, { pattern: number; symbol: ExtractedSymbol }>();
+  const byName = new Map<
+    number,
+    { pattern: number; symbol: ExtractedSymbol }
+  >();
   for (const m of q.symbols.matches(root)) {
     const def = m.captures.find((c) => c.name.startsWith("definition."));
     const name = m.captures.find((c) => c.name === "name");
@@ -234,7 +232,10 @@ function extensionOf(path: string): string {
   return dot <= 0 ? "" : base.slice(dot).toLowerCase();
 }
 
-function failure(message: string, details: Record<string, unknown>): PrismError {
+function failure(
+  message: string,
+  details: Record<string, unknown>,
+): PrismError {
   return prismError(PrismErrorCode.ANALYZER_FAILED, message, details);
 }
 
@@ -324,7 +325,12 @@ export function createTreeSitterPlugin(
           path: input.path,
           ast,
           diagnostics: tree.rootNode.hasError
-            ? [{ severity: "warning" as const, message: "Syntax errors; extraction is partial" }]
+            ? [
+                {
+                  severity: "warning" as const,
+                  message: "Syntax errors; extraction is partial",
+                },
+              ]
             : [],
         });
       } finally {

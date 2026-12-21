@@ -18,7 +18,10 @@ const TEST_FILENAME = /\.(test|spec)\.(tsx?|jsx?|mts|cts|mjs|cjs)$/i;
 
 /** Test files of the tree-sitter languages (M-106). */
 const TEST_FILENAME_OTHER_LANGUAGES =
-  /(^|\/)(test_[^/]+\.py|conftest\.py|[^/]+_test\.(py|go|rb)|[^/]+_spec\.rb|[^/]+Tests?\.(java|kt|cs|php))$/i;
+  /(^|\/)(test_[^/]+\.py|conftest\.py|[^/]+_test\.(py|go|rb)|[^/]+_spec\.rb)$/i;
+
+/** `FooTest.java`, `FooTests.cs`: a capital T, so `Contest.java` is not one. */
+const TEST_CLASS_FILENAME = /(^|\/)[^/]+Tests?\.(java|kt|cs|php)$/;
 
 /** .NET test projects: `MyApp.Tests/`, `MyApp.UnitTests/`. */
 const TEST_PROJECT_DIRECTORY = /(^|\/)[^/]+\.(Unit|Integration)?Tests\//;
@@ -30,7 +33,8 @@ export function isTestPath(path: string): boolean {
     TEST_DIRECTORY.test(normalized) ||
     TEST_FILENAME.test(normalized) ||
     TEST_PROJECT_DIRECTORY.test(normalized) ||
-    TEST_FILENAME_OTHER_LANGUAGES.test(normalized)
+    TEST_FILENAME_OTHER_LANGUAGES.test(normalized) ||
+    TEST_CLASS_FILENAME.test(normalized)
   );
 }
 

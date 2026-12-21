@@ -57,7 +57,12 @@ describe("tree-sitter plugins (M-106)", () => {
     [
       "python",
       "src/shop/models.py",
-      ["class:Order+", "method:__init__", "function:total+", "function:_internal"],
+      [
+        "class:Order+",
+        "method:__init__",
+        "function:total+",
+        "function:_internal",
+      ],
       [],
     ],
     [
@@ -69,13 +74,22 @@ describe("tree-sitter plugins (M-106)", () => {
     [
       "java",
       "src/main/java/com/shop/service/CheckoutService.java",
-      ["package:com.shop.service", "class:CheckoutService+", "method:checkout+"],
+      [
+        "package:com.shop.service",
+        "class:CheckoutService+",
+        "method:checkout+",
+      ],
       ["com.shop.model.Order", "java.util.List"],
     ],
     [
       "kotlin",
       "src/main/kotlin/com/shop/Order.kt",
-      ["package:com.shop", "class:Order+", "function:total+", "function:hidden"],
+      [
+        "package:com.shop",
+        "class:Order+",
+        "function:total+",
+        "function:hidden",
+      ],
       [],
     ],
     [
@@ -114,7 +128,9 @@ describe("tree-sitter plugins (M-106)", () => {
     expect(got.imports).toEqual(imports);
     // Exports are exactly the visible symbols.
     expect(got.exports).toEqual(
-      symbols.filter((s) => s.endsWith("+")).map((s) => s.slice(s.indexOf(":") + 1, -1)),
+      symbols
+        .filter((s) => s.endsWith("+"))
+        .map((s) => s.slice(s.indexOf(":") + 1, -1)),
     );
   });
 
