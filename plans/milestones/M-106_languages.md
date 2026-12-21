@@ -40,7 +40,7 @@ F5 for those languages). ADR-0072.
 - [x] Each In scope item done and covered by a test or a recorded check
 - [x] `verify:milestone` green (run in stages under load, 2026-12-21: unit 1,519 + integration 377 pass; plugin hook and core handoff timing tests failed only under load average ~25 and passed alone and on rerun)
 - [x] `plans/PROGRESS.md` row updated
-- [ ] Owner review → commit → merge → Verified → snippet
+- [x] Owner review → commit → merge → Verified → snippet
 
 ## 5. Verification
 
