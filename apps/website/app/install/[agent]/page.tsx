@@ -20,12 +20,7 @@ import {
 import { SiteFooter } from "@/components/site/site-footer";
 import { SiteNav } from "@/components/site/site-nav";
 import { AGENTS, type AgentSlug, agentBySlug } from "@/lib/agents";
-import {
-  PRISM_CODEX_TOML,
-  PRISM_CURSOR_INSTALL_URL,
-  PRISM_MCP_JSON_STRING,
-  PRISM_OPENCODE_JSON_STRING,
-} from "@/lib/mcp-install";
+import { PRISM_CURSOR_INSTALL_URL } from "@/lib/mcp-install";
 import { installLinkAttrs } from "@/lib/pulse";
 import { breadcrumbJsonLd, pageMetadata } from "@/lib/seo";
 import { PRISM_VERSION } from "@/lib/version";
@@ -49,8 +44,8 @@ export async function generateMetadata({ params }: Props) {
   });
 }
 
-/** What each agent page shows working, reusing the product demos. */
-const DEMO: Record<AgentSlug, ReactNode> = {
+/** What each agent page shows working, reusing the product demos; the rest show Prepare. */
+const DEMO: Partial<Record<AgentSlug, ReactNode>> = {
   "claude-code": <PrepareDemo />,
   cursor: (
     <HabitPair
@@ -70,18 +65,13 @@ const DEMO: Record<AgentSlug, ReactNode> = {
   opencode: <ReviewDemo />,
 };
 
-const CONFIG: Record<AgentSlug, string> = {
-  "claude-code": PRISM_MCP_JSON_STRING,
-  cursor: PRISM_MCP_JSON_STRING,
-  codex: PRISM_CODEX_TOML,
-  opencode: PRISM_OPENCODE_JSON_STRING,
-};
-
 export default async function AgentInstallPage({ params }: Props) {
   const agent = agentBySlug((await params).agent);
   if (!agent) notFound();
   const extra =
-    agent.slug === "claude-code"
+    agent.slug === "claude-code" ||
+    agent.slug === "cursor" ||
+    agent.slug === "codex"
       ? "the hooks and skill"
       : agent.slug === "opencode"
         ? "the plugin and rule"
@@ -145,7 +135,7 @@ export default async function AgentInstallPage({ params }: Props) {
               )}
             </div>
           }
-          aside={DEMO[agent.slug]}
+          aside={DEMO[agent.slug] ?? <PrepareDemo />}
         />
 
         <section className="sec">
@@ -165,7 +155,7 @@ export default async function AgentInstallPage({ params }: Props) {
               <ConfigBlock
                 lang={agent.config.lang}
                 path={agent.config.path}
-                text={CONFIG[agent.slug]}
+                text={agent.config.text}
                 footer={agent.config.projectHint}
               />
               {agent.slug === "cursor" ? (

@@ -164,9 +164,17 @@ export const exploreCode = defineTool({
   name: "explore_code",
   title: "Explore code",
   description:
-    "Everything about one file or symbol in a single call: usages, ownership, related and similar code, and a change timeline. Usages are bounded (default 50) via a nested wrapper so large files do not drown the response. Use when asked to understand a specific thing rather than the repository as a whole.",
+    "Everything about one file or symbol in a single call: usages, ownership, related and similar code, and a change timeline. Usages are bounded (default 50) via a nested wrapper so large files do not drown the response. Use when asked to understand a specific thing rather than the repository as a whole. With `trace` (a pasted stack trace or CI log: JS/TS, Python, Go, Java/Kotlin, C#, Ruby, PHP, Rust) it maps each frame to file, line and enclosing symbol, lists recent local commits on that line and frames outside the repo, and gives the blast radius of the innermost in-repo frame.",
   inputSchema: {
-    kind: z.enum(["file", "symbol"]).describe("What the target is."),
+    kind: z
+      .enum(["file", "symbol"])
+      .optional()
+      .describe("What the target is. Not needed with `trace`."),
+    trace: z
+      .string()
+      .min(1)
+      .optional()
+      .describe("A stack trace or CI log to map to code, instead of a target."),
     path: z
       .string()
       .min(1)
@@ -186,6 +194,15 @@ export const exploreCode = defineTool({
     limit: limitInput,
   },
   async call({ workspace, workspaceRoot }, args) {
+    if (args.trace) return workspace.traceToCode(args.trace);
+    if (!args.kind) {
+      return err(
+        prismError(
+          PrismErrorCode.VALIDATION,
+          "Give `kind` with `path` or `name`, or give `trace`",
+        ),
+      );
+    }
     const path = args.path
       ? toWorkspaceRelative(workspaceRoot, args.path)
       : undefined;

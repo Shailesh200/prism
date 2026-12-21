@@ -43,19 +43,22 @@ export const InstallRecordSchema = z
         z.union([
           z
             .object({
-              kind: z.literal("json-key"),
+              kind: z.enum(["json-key", "jsonc-key"]),
               path: z.string(),
               key: z.array(z.string()),
             })
             .strict(),
           z
-            .object({ kind: z.literal("claude-hooks"), path: z.string() })
+            .object({
+              kind: z.enum(["claude-hooks", "hooks-json"]),
+              path: z.string(),
+            })
             .strict(),
           z
             .object({
               kind: z.literal("block"),
               path: z.string(),
-              marker: z.enum(["md", "toml"]),
+              marker: z.enum(["md", "toml", "yaml"]),
             })
             .strict(),
           z.object({ kind: z.literal("file"), path: z.string() }).strict(),

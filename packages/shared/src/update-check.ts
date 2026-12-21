@@ -1,16 +1,19 @@
 /**
- * Update notice (plan §2.3). A background check, cached for 24 h in
- * `~/.prism/update.json`. It never blocks startup, never re-launches the
- * server and never installs anything: it only reports
- * "update available: run `prism upgrade`".
+ * Update notice (plan §2.3, M-102 §B5). The MCP server checks npm in the
+ * background, cached for 24 h in `~/.prism/update.json`. It never blocks
+ * startup and never re-launches the server. The session hook and the CLI
+ * only read that cache (no network in a hook): "Prism X.Y.Z available".
+ * Installing is `prism upgrade`, or the CLI's opt-in `autoUpgrade`
+ * (ADR-0073); nothing here installs anything.
  *
  * A local checkout (the development build) is never checked: it is not an
  * installed release, so "newer on npm" means nothing for it.
  */
 
+import { readFileSync, writeFileSync, mkdirSync } from "node:fs";
 import { mkdir, readFile, writeFile } from "node:fs/promises";
 import { dirname, join } from "node:path";
-import { prismHomeDir } from "@repo-prism/shared/prism-home";
+import { prismHomeDir } from "./prism-home.js";
 
 const REGISTRY_URL = "https://registry.npmjs.org/@prismapp/mcp-server/latest";
 const FETCH_MS = 2000;
@@ -66,6 +69,17 @@ export function compareSemver(a: Semver, b: Semver): number {
   return 0;
 }
 
+/**
+ * Semver order of two version strings: -1, 0 or 1. An unparseable version
+ * sorts as 0.0.0 (build ids always carry a package.json version).
+ */
+export function compareVersions(a: string, b: string): number {
+  const zero: Semver = { major: 0, minor: 0, patch: 0, prerelease: [] };
+  return Math.sign(
+    compareSemver(parseSemver(a) ?? zero, parseSemver(b) ?? zero),
+  );
+}
+
 export function isNewerVersion(latest: string, current: string): boolean {
   const a = parseSemver(latest);
   const b = parseSemver(current);
@@ -80,6 +94,7 @@ export function isLocalCheckout(entry: string | undefined): boolean {
   if (normalized.includes("/node_modules/")) return false;
   return (
     normalized.includes("/packages/mcp-server/") ||
+    normalized.includes("/packages/cli/") ||
     normalized.endsWith("/src/bin.ts")
   );
 }
@@ -87,6 +102,12 @@ export function isLocalCheckout(entry: string | undefined): boolean {
 export type UpdateCache = {
   readonly checkedAt: string;
   readonly latest: string;
+  /** The version the session hook last announced (once per version). */
+  readonly announced?: string;
+  /** Day (YYYY-MM-DD) the CLI last printed the notice. */
+  readonly cliNoticeDay?: string;
+  /** Day the CLI last started an opt-in background upgrade. */
+  readonly autoUpgradeDay?: string;
 };
 
 export function updateCachePath(env: NodeJS.ProcessEnv = process.env): string {
@@ -179,7 +200,9 @@ export async function checkForUpdate(
     }
     const latest = await fetchLatest(input.fetchImpl ?? fetch);
     await mkdir(dirname(path), { recursive: true });
+    // Keep the notice marks: a fresh check must not re-announce a version.
     const record: UpdateCache = {
+      ...readUpdateCache(input.env),
       checkedAt: new Date(now()).toISOString(),
       latest,
     };
@@ -197,4 +220,80 @@ export function updateNotice(outcome: UpdateCheckOutcome): string | undefined {
   return outcome.kind === "available"
     ? `prism-mcp: update available (${outcome.latest}): run \`prism upgrade\`\n`
     : undefined;
+}
+
+/** The cached check with its notice marks, or undefined (never fetches). */
+export function readUpdateCache(
+  env: NodeJS.ProcessEnv = process.env,
+): UpdateCache | undefined {
+  try {
+    const raw = JSON.parse(
+      readFileSync(updateCachePath(env), "utf8"),
+    ) as Partial<UpdateCache> | null;
+    return raw &&
+      typeof raw.checkedAt === "string" &&
+      typeof raw.latest === "string"
+      ? (raw as UpdateCache)
+      : undefined;
+  } catch {
+    return undefined; // no cache or a torn one: nothing to announce
+  }
+}
+
+function writeUpdateCache(cache: UpdateCache, env: NodeJS.ProcessEnv): void {
+  const path = updateCachePath(env);
+  mkdirSync(dirname(path), { recursive: true });
+  writeFileSync(path, `${JSON.stringify(cache)}\n`, "utf8");
+}
+
+/** The one line every surface shows. */
+export function upgradeLine(latest: string): string {
+  return `Prism ${latest} available — run \`/prism-upgrade\` (or \`prism upgrade\`)`;
+}
+
+/**
+ * Cache-only notice: the line when the cache names a newer version than
+ * `current`, at most once per version (`per: "version"`, the session hook)
+ * or once a day (`per: "day"`, the CLI). Marks the cache when it answers.
+ */
+export function cachedUpdateNotice(
+  current: string,
+  per: "version" | "day",
+  env: NodeJS.ProcessEnv = process.env,
+  now: () => number = Date.now,
+): string | undefined {
+  if (env.PRISM_SKIP_SELF_UPDATE === "1") return undefined;
+  const cache = readUpdateCache(env);
+  if (!cache || !isNewerVersion(cache.latest, current)) return undefined;
+  const day = new Date(now()).toISOString().slice(0, 10);
+  if (
+    per === "version"
+      ? cache.announced === cache.latest
+      : cache.cliNoticeDay === day
+  )
+    return undefined;
+  writeUpdateCache(
+    per === "version"
+      ? { ...cache, announced: cache.latest }
+      : { ...cache, cliNoticeDay: day },
+    env,
+  );
+  return upgradeLine(cache.latest);
+}
+
+/**
+ * True once a day when the cache names a newer version: the CLI's opt-in
+ * auto-upgrade (ADR-0073) may start. Marks the day when it answers true.
+ */
+export function claimAutoUpgrade(
+  current: string,
+  env: NodeJS.ProcessEnv = process.env,
+  now: () => number = Date.now,
+): boolean {
+  const cache = readUpdateCache(env);
+  if (!cache || !isNewerVersion(cache.latest, current)) return false;
+  const day = new Date(now()).toISOString().slice(0, 10);
+  if (cache.autoUpgradeDay === day) return false;
+  writeUpdateCache({ ...cache, autoUpgradeDay: day }, env);
+  return true;
 }

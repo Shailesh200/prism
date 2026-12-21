@@ -11,6 +11,8 @@
     "plans/**",
     "**/fixtures/**",
     "**/*.generated.ts",
-    "packages/plugin/hooks/prompt-hook.mjs"
+    "packages/plugin/hooks/prompt-hook.mjs",
+    "packages/plugin/hooks/tips.mjs",
+    "packages/plugin/hooks/update-check.mjs"
   ]
 }

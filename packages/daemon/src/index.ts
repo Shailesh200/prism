@@ -6,7 +6,6 @@ export {
   callDaemonRoute,
   callDaemonTool,
   compareBuildIds,
-  compareVersions,
   daemonHealth,
   daemonReady,
   daemonBuildIdFor,

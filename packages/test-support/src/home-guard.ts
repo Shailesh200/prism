@@ -17,11 +17,21 @@
  *   prism-home sends Prism data to $TMPDIR under vitest, but agent configs
  *   follow HOME, so HOME is checked on its own.
  * - When the run ends, the real home's agent config files must have the same
- *   modification times as when it started (a read-only stat, never a read).
+ *   modification times as when it started (a read-only stat). `~/.claude.json`
+ *   is Claude Code's own state file, rewritten all the time by a running
+ *   session, so for it only a hash of its `mcpServers` entries (where Prism
+ *   writes) is compared; nothing from it is kept or printed.
  *
  * Every vitest config in the repo lists both, so CI runs them too.
  */
-import { mkdtempSync, realpathSync, rmSync, statSync } from "node:fs";
+import { createHash } from "node:crypto";
+import {
+  mkdtempSync,
+  readFileSync,
+  realpathSync,
+  rmSync,
+  statSync,
+} from "node:fs";
 import { tmpdir, userInfo } from "node:os";
 import {
   basename,
@@ -99,12 +109,39 @@ export const AGENT_CONFIG_FILES = [
   ".prism/install.json",
 ];
 
-/** Modification time of each agent config in `home` (missing: -1). Never reads content. */
-export function configTimes(home: string): Record<string, number> {
-  const times: Record<string, number> = {};
+/** Hash of the `mcpServers` keys Prism writes in Claude Code's state file (missing: "-"). */
+function claudeServersHash(path: string): string {
+  let parsed: unknown;
+  try {
+    parsed = JSON.parse(readFileSync(path, "utf8"));
+  } catch {
+    return "-";
+  }
+  const root = (parsed ?? {}) as {
+    mcpServers?: unknown;
+    projects?: Record<string, { mcpServers?: unknown }>;
+  };
+  const projects = Object.entries(root.projects ?? {})
+    .map(([key, value]) => [key, value?.mcpServers ?? null])
+    .sort(([a], [b]) => String(a).localeCompare(String(b)));
+  return createHash("sha256")
+    .update(JSON.stringify([root.mcpServers ?? null, projects]))
+    .digest("hex");
+}
+
+/**
+ * A fingerprint of each agent config in `home` (missing: -1): its modification
+ * time, or for `.claude.json` the hash of its `mcpServers` entries.
+ */
+export function configTimes(home: string): Record<string, number | string> {
+  const times: Record<string, number | string> = {};
   for (const file of AGENT_CONFIG_FILES) {
+    const path = join(home, file);
     try {
-      times[file] = statSync(join(home, file)).mtimeMs;
+      times[file] =
+        file === ".claude.json"
+          ? claudeServersHash(path)
+          : statSync(path).mtimeMs;
     } catch {
       times[file] = -1;
     }
@@ -112,10 +149,10 @@ export function configTimes(home: string): Record<string, number> {
   return times;
 }
 
-/** The files whose modification time differs between two `configTimes`. */
+/** The files whose fingerprint differs between two `configTimes`. */
 export function changedConfigs(
-  before: Record<string, number>,
-  after: Record<string, number>,
+  before: Record<string, number | string>,
+  after: Record<string, number | string>,
 ): string[] {
   return Object.keys(before).filter((file) => before[file] !== after[file]);
 }

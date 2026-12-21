@@ -15,7 +15,9 @@ Install the CLI, then let it write the editor configuration:
 
 ```bash
 npm install -g @prismapp/cli
-prism install claude     # or: cursor, codex, opencode, all
+prism install claude     # or: cursor, codex, opencode, gemini, qwen, windsurf,
+                         # kiro, copilot, vscode, cline, amp, droid, zed, kilo,
+                         # goose, agents-md, all
 ```
 
 `prism install` writes the MCP entry, the hooks or the rule line for that

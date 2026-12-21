@@ -240,18 +240,20 @@ export const reviewCommand: CommandHandler = async (context) => {
     });
   }
 
+  // `--lens`: the named lens's data-backed checks on the reviewed paths, as
+  // guard_session {review, lens} reports them to an agent.
+  const lensId = context.args.option("lens");
   const report = await opened.value.reviewChanges({
     paths,
     ...(label === undefined ? {} : { base: label }),
+    ...(lensId === undefined ? {} : { lens: lensId }),
+    ...(context.args.flag("deep") ? { deep: true } : {}),
   });
   if (!report.ok) return report;
 
   const review = report.value;
   const findings = meetsThreshold(review.overallRisk, failOn.value);
 
-  // `--lens`: the named lens's data-backed checks on the reviewed paths, as
-  // guard_session {review, lens} reports them to an agent.
-  const lensId = context.args.option("lens");
   let lens: { readonly name: string; readonly findings: LensFinding[] } | null =
     null;
   if (lensId !== undefined) {
