@@ -120,14 +120,45 @@ describe("home guard", () => {
     ).toMatch(/XDG_CONFIG_HOME/);
   });
 
-  it("notices a changed agent config by its modification time only", () => {
+  it("notices a changed agent config by its modification time", () => {
     const m = machine();
     const before = configTimes(m.dir);
-    writeFileSync(join(m.dir, ".claude.json"), "{}");
+    mkdirSync(join(m.dir, ".cursor"), { recursive: true });
+    writeFileSync(join(m.dir, ".cursor", "mcp.json"), "{}");
+    expect(changedConfigs(before, configTimes(m.dir))).toEqual([
+      ".cursor/mcp.json",
+    ]);
+    expect(isInside(join(m.dir, "not-yet"), m.dir)).toBe(true);
+  });
+
+  it("~/.claude.json counts only when its mcpServers change", () => {
+    const m = machine();
+    const file = join(m.dir, ".claude.json");
+    writeFileSync(file, JSON.stringify({ numStartups: 1, mcpServers: {} }));
+    const before = configTimes(m.dir);
+    // Claude Code's own bookkeeping: not a change.
+    writeFileSync(file, JSON.stringify({ numStartups: 2, mcpServers: {} }));
+    expect(changedConfigs(before, configTimes(m.dir))).toEqual([]);
+    writeFileSync(
+      file,
+      JSON.stringify({
+        numStartups: 2,
+        mcpServers: { prism: { command: "x" } },
+      }),
+    );
     expect(changedConfigs(before, configTimes(m.dir))).toEqual([
       ".claude.json",
     ]);
-    expect(isInside(join(m.dir, "not-yet"), m.dir)).toBe(true);
+    writeFileSync(
+      file,
+      JSON.stringify({
+        mcpServers: {},
+        projects: { "/r": { mcpServers: { prism: { command: "x" } } } },
+      }),
+    );
+    expect(changedConfigs(before, configTimes(m.dir))).toEqual([
+      ".claude.json",
+    ]);
   });
 
   it("this run itself is isolated", () => {

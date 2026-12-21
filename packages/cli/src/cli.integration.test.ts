@@ -388,6 +388,7 @@ const ARGUMENTS: Record<string, readonly string[]> = {
   // Dry run by default: lists what it would drop and deletes nothing.
   data: ["prune"],
   remember: ["the fixture keeps widgets in one file"],
+  guideline: ["keep widgets in one file"],
   forget: ["no-such-memory"],
   // Never a real client here: install writes editor configs under the real
   // home. An unknown client exercises the envelope without writing anything.

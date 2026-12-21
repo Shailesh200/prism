@@ -34,7 +34,7 @@ package manager that owns the install. Program `PROGRAM_ai-setup.md` §B1–§B5
 ## 4. DoD
 
 - [x] Each In scope item done and covered by a test or a recorded check
-- [ ] `verify:milestone` green
+- [x] `verify:milestone` green
 - [x] `plans/PROGRESS.md` row updated
 - [ ] Owner review → commit → merge → Verified → snippet
 
