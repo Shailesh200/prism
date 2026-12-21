@@ -402,7 +402,17 @@ function resolveScoped(
       }
       targets = targets.filter(keep);
       if (targets.length === 0) {
-        const external = !topSegments.has(src.split(sep)[0]);
+        // External unless this repo declares the import's parent namespace
+        // or one under it (`com.google.errorprone` is not `com.google.gson`).
+        const parent = src.split(sep).slice(0, -1).join(sep);
+        const external =
+          !topSegments.has(src.split(sep)[0]) ||
+          ![...idx.scopeFiles.keys()].some(
+            (k) =>
+              k === parent ||
+              k.startsWith(`${parent}${sep}`) ||
+              (parent.startsWith(`${k}${sep}`) && k.includes(sep)),
+          );
         miss(ctx, file.path, imp.source, external);
         continue;
       }
@@ -462,55 +472,72 @@ function expandUse(text: string): string[] {
 }
 
 function resolveRust(ctx: Ctx, files: readonly IndexedFile[]) {
-  const crates: { dir: string; ident: string }[] = [];
+  type Crate = { dir: string; ident: string; root?: string; src: string };
+  const crates: Crate[] = [];
   for (const p of ctx.allPaths) {
     if (!/(^|\/)Cargo\.toml$/.test(p)) continue;
     const text = readText(ctx.root, p) ?? "";
-    const pkg = /\[package\][^[]*?\bname\s*=\s*"([^"]+)"/s.exec(text)?.[1];
-    crates.push({ dir: dirOf(p), ident: (pkg ?? "").replace(/-/g, "_") });
+    const dir = dirOf(p);
+    const name = /\[package\][^[]*?\bname\s*=\s*"([^"]+)"/s.exec(text)?.[1];
+    // `[lib] path` / `[[bin]] path` override the src/lib.rs, src/main.rs default.
+    const declared = (section: string) => {
+      const m = new RegExp(
+        `\\[${section}\\][^[]*?\\bpath\\s*=\\s*"([^"]+)"`,
+        "s",
+      ).exec(text);
+      return m ? joinPath(dir, m[1]!) : undefined;
+    };
+    const root = [
+      declared("lib"),
+      joinPath(dir, "src/lib.rs"),
+      declared("\\[bin\\]"),
+      joinPath(dir, "src/main.rs"),
+    ].find((r) => r !== undefined && ctx.paths.has(r));
+    crates.push({
+      dir,
+      ident: (name ?? "").replace(/-/g, "_"),
+      ...(root ? { root } : {}),
+      src: root ? dirOf(root) : joinPath(dir, "src"),
+    });
   }
   crates.sort((a, b) => b.dir.length - a.dir.length);
-  const crateOf = (path: string) =>
+  const crateOf = (path: string): Crate =>
     crates.find((c) => !c.dir || path.startsWith(`${c.dir}/`)) ?? {
       dir: "",
       ident: "",
+      src: "src",
     };
-  const rootFile = (dir: string) =>
-    [joinPath(dir, "src/lib.rs"), joinPath(dir, "src/main.rs")].find((p) =>
-      ctx.paths.has(p),
-    );
-  /** Module path of a file under `src/`: `src/a/b.rs` → [a, b]. */
+  /** Module path of a file under the crate's source dir: `src/a/b.rs` → [a, b]. */
   const modulePath = (path: string): { base: string; segs: string[] } => {
     const crate = crateOf(path);
-    const src = joinPath(crate.dir, "src");
-    if (!path.startsWith(`${src}/`)) return { base: dirOf(path), segs: [] };
+    if (!path.startsWith(`${crate.src}/`))
+      return { base: dirOf(path), segs: [] };
     const rel = path
-      .slice(src.length + 1)
+      .slice(crate.src.length + 1)
       .replace(/\.rs$/, "")
       .split("/");
     const last = rel[rel.length - 1];
     if (
       last === "mod" ||
+      path === crate.root ||
       (rel.length === 1 && (last === "lib" || last === "main"))
     )
       rel.pop();
-    return { base: src, segs: rel };
+    return { base: crate.src, segs: rel };
   };
+  /** The file of the longest module prefix of `segs`; the crate root for none. */
   const fileFor = (
+    crate: Crate,
     base: string,
     segs: string[],
     self: string,
-  ): string | null => {
-    for (let k = segs.length; k >= 0; k -= 1) {
+  ) => {
+    for (let k = segs.length; k > 0; k -= 1) {
       const rel = segs.slice(0, k).join("/");
-      if (k === 0) {
-        const r = rootFile(dirOf(base)) ?? null;
-        return r && r !== self ? r : null;
-      }
       for (const c of [`${base}/${rel}.rs`, `${base}/${rel}/mod.rs`])
         if (ctx.paths.has(c)) return c;
     }
-    return null;
+    return crate.root && crate.root !== self ? crate.root : null;
   };
   for (const file of files) {
     const here = modulePath(file.path);
@@ -518,41 +545,33 @@ function resolveRust(ctx: Ctx, files: readonly IndexedFile[]) {
     for (const imp of file.imports) {
       for (const use of expandUse(imp.source)) {
         const segs = use.split("::").filter((s) => s && s !== "*");
-        let base = here.base;
-        let path: string[];
         const first = segs[0];
         const other = crates.find((c) => c.ident && c.ident === first);
+        let target: string | null;
         if (first === "crate") {
-          base = joinPath(crate.dir, "src");
-          path = segs.slice(1);
+          target = fileFor(crate, crate.src, segs.slice(1), file.path);
         } else if (first === "self" || first === "super") {
-          path = [...here.segs];
+          const path = [...here.segs];
           let i = 0;
           for (; segs[i] === "self" || segs[i] === "super"; i += 1)
             if (segs[i] === "super") path.pop();
           // `mod x;` in a.rs declares a/x.rs: the child of the file's module.
           path.push(...segs.slice(i));
-          if (path.length === 0) continue; // `use super::*` in the crate root's own test module
+          if (path.length === 0) continue; // `use super::*` in an inline test module
+          target = fileFor(crate, here.base, path, file.path);
         } else if (other) {
-          base = joinPath(other.dir, "src");
-          path = segs.slice(1);
-          if (path.length === 0 || !fileFor(base, path, file.path)) {
-            const r = rootFile(other.dir);
-            if (r) edge(ctx, file.path, r, use);
-            continue;
-          }
+          target = fileFor(other, other.src, segs.slice(1), file.path);
         } else {
           // 2018 paths: a child module of this one, else another crate.
-          path = [...here.segs, ...segs];
-          const hit =
-            file.path.startsWith(`${joinPath(crate.dir, "src")}/`) &&
-            fileFor(base, path, file.path);
-          if (!hit || hit === rootFile(crate.dir)) {
+          const hit = file.path.startsWith(`${crate.src}/`)
+            ? fileFor(crate, here.base, [...here.segs, ...segs], file.path)
+            : null;
+          if (!hit || hit === crate.root) {
             miss(ctx, file.path, use, true);
             continue;
           }
+          target = hit;
         }
-        const target = fileFor(base, path, file.path);
         if (target) edge(ctx, file.path, target, use);
         else miss(ctx, file.path, use, false);
       }
