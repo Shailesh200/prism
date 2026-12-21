@@ -33,9 +33,9 @@ add-ons, run by the agent. Program `PROGRAM_ai-setup.md` §M-103 items C1, C2, C
 ## 4. DoD
 
 - [x] Each In scope item done and covered by a test or a recorded check
-- [ ] `verify:milestone` green
+- [x] `verify:milestone` green
 - [x] `plans/PROGRESS.md` row updated
-- [ ] Owner review → commit → merge → Verified → snippet
+- [x] Owner review → commit → merge → Verified → snippet
 
 ## 5. Verification
 
