@@ -35,7 +35,21 @@ describe("Prism.create", () => {
   it("lists loaded language plugins via Core", () => {
     const client = Prism.create();
     const ids = client.listLanguagePlugins().map((p) => p.id);
-    expect(ids).toEqual(["typescript", "sfc", "noop", "devops", "text"]);
+    expect(ids).toEqual([
+      "typescript",
+      "sfc",
+      "csharp",
+      "go",
+      "java",
+      "kotlin",
+      "php",
+      "python",
+      "ruby",
+      "rust",
+      "noop",
+      "devops",
+      "text",
+    ]);
   });
 
   it("can disable default analyzer", () => {
