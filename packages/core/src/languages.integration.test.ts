@@ -158,6 +158,24 @@ describe("tree-sitter languages through Core (M-106)", () => {
     },
   );
 
+  it.each([
+    ["python", "Python"],
+    ["go", "Go"],
+    ["java", "Java"],
+    ["kotlin", "Kotlin"],
+    ["csharp", "C#"],
+    ["rust", "Rust"],
+    ["ruby", "Ruby"],
+    ["php", "PHP"],
+  ])("%s: setup report says parsed, not text", async (lang, label) => {
+    const { workspace } = await open(lang);
+    const report = await workspace.getSetupReport();
+    if (!report.ok) throw new Error(report.error.message);
+    const row = report.value.languages.find((l) => l.language === label);
+    expect(row?.confidence).toBe("parsed");
+    expect(row?.files).toBeGreaterThan(0);
+  });
+
   it("parses each language's symbols with the visibility rule", async () => {
     const { snapshot } = await open("go");
     const order = snapshot.files.find((f) => f.path === "models/order.go");
