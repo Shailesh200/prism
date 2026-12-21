@@ -3,7 +3,7 @@
   "version": "2.0.3",
   "private": true,
   "type": "module",
-  "description": "Public Core SDK façade — only supported integration surface",
+  "description": "Public Core SDK fa\u00e7ade \u2014 only supported integration surface",
   "exports": {
     ".": {
       "types": "./dist/index.d.ts",
@@ -25,6 +25,7 @@
   },
   "dependencies": {
     "@repo-prism/analyzer": "workspace:*",
+    "@repo-prism/checks": "workspace:*",
     "@repo-prism/impact": "workspace:*",
     "@repo-prism/indexer": "workspace:*",
     "@repo-prism/intelligence": "workspace:*",

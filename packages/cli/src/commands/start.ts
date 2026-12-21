@@ -20,6 +20,7 @@ import {
   prismError,
   type PrismError,
   type Result,
+  type SetupReport,
 } from "@repo-prism/shared";
 import { detectHosts, INSTALL_HOSTS } from "../install/hosts.js";
 import type { CommandContext, CommandHandler } from "../runtime.js";
@@ -60,7 +61,30 @@ export type FirstAnswer = {
   readonly elapsedMs: number;
   readonly map: string;
   readonly partial: boolean;
+  /** Auto-configure (M-109): what was detected and will be used. */
+  readonly setup?: SetupReport;
 };
+
+/** Short lines: languages with parse confidence, then tools and checks. */
+export function setupLines(setup: SetupReport): string[] {
+  const languages = setup.languages
+    .slice(0, 6)
+    .map((l) => `${l.language} ${l.files} (${l.confidence})`)
+    .join(", ");
+  const tools = [
+    setup.packageManager ? `package manager ${setup.packageManager}` : null,
+    setup.testRunners.length > 0
+      ? `tests ${setup.testRunners.join(", ")}`
+      : null,
+    setup.checks.length > 0
+      ? `checks ${setup.checks.map((c) => c.command).join(", ")}`
+      : "no check commands found",
+  ].filter((t): t is string => t !== null);
+  return [
+    ...(languages ? [`Detected: ${languages}.`] : []),
+    `Will use: ${tools.join("; ")}.`,
+  ];
+}
 
 /** `partialNote` replaces {@link PARTIAL_LINE} when the background finish did not start. */
 export function firstAnswerText(
@@ -73,6 +97,7 @@ export function firstAnswerText(
     "",
     answer.map,
     "",
+    ...(answer.setup ? [...setupLines(answer.setup), ""] : []),
   ];
   if (answer.partial) lines.push(partialNote, "");
   lines.push(TRY_LINE);
@@ -131,6 +156,7 @@ async function firstAnswer(
     opened.value.close();
     return map;
   }
+  const setup = await opened.value.getSetupReport();
   // Keep the workspace open only for the map; start exits after this command.
   opened.value.close();
   return ok({
@@ -138,6 +164,7 @@ async function firstAnswer(
     elapsedMs: Math.round(performance.now() - started),
     map: map.value.text.trimEnd(),
     partial,
+    ...(setup.ok ? { setup: setup.value } : {}),
   });
 }
 

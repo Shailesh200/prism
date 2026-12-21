@@ -115,7 +115,7 @@ export const capabilities = defineTool({
   name: "capabilities",
   title: "Capabilities",
   description:
-    "List every Core analysis capability with availability and a reason when unavailable. Use this to tell 'not supported by this build' apart from a real failure. `suggestions`: up to three Prism features this user has not used yet (from the local event log).",
+    "List every Core analysis capability with availability and a reason when unavailable. Use this to tell 'not supported by this build' apart from a real failure. `setup` (once indexed): detected languages with parse confidence (parsed or text), package manager, test runners and the check commands receipt runs. `suggestions`: up to three Prism features this user has not used yet (from the local event log).",
   inputSchema: {},
   async call({ workspace, env }) {
     const status = workspace.status();
@@ -133,8 +133,11 @@ export const capabilities = defineTool({
           }),
     }));
 
+    // Auto-configure (M-109): what was detected and will be used, no config.
+    const setup = await workspace.getSetupReport();
     return ok({
       capabilities: coreEntries,
+      ...(setup.ok ? { setup: setup.value } : {}),
       suggestions: featureSuggestions(env),
     });
   },

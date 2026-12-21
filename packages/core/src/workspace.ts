@@ -3,6 +3,7 @@ import {
   buildDependencyGraph,
   cachedKnowledgeGraph,
   buildCodeExplorerReport,
+  assetImportEdges,
   buildSoftImpactIndex,
   findReferences as queryReferences,
   findSymbol as querySymbols,
@@ -31,6 +32,7 @@ import {
   type GuidelineDigest,
   type GuidelineHost,
 } from "@repo-prism/intelligence";
+import { resolveStackChecks, resolveVerifyPlan } from "@repo-prism/checks";
 import { DEFAULT_LENSES, readLensStore } from "@repo-prism/shared/lens-store";
 import { repoGuidelines, type GuidelinesInput } from "./guidelines.js";
 import { DEFAULT_MAX_FILE_BYTES } from "@repo-prism/indexer";
@@ -59,7 +61,8 @@ import {
   partialIndexOf,
   partialIndexWarning,
   findingsFromGuardFiles,
-  languageGate,
+  withParseConfidence,
+  parseConfidenceOf,
   CodeExplorerTargetSchema,
   classifyFileRole,
   fileRoleLabel,
@@ -75,6 +78,8 @@ import {
   type CodeExplorerReport,
   type CodeExplorerTarget,
   type DnaReport,
+  type SetupReport,
+  languageLabelOf,
   type ExplainAreaSummary,
   type GitActivity,
   type GitCommitRef,
@@ -359,6 +364,12 @@ export type PrismWorkspace = {
   notifyWatchPaths(input: NotifyWatchPathsInput): Result<void, PrismError>;
   getIndexFreshness(): Result<IndexFreshness, PrismError>;
   getDna(): Promise<Result<DnaReport, PrismError>>;
+  /**
+   * What Prism detected and will use, no config needed (M-109, F4): languages
+   * with their parse confidence, package manager, test runners, checks.
+   * Requires `index()`.
+   */
+  getSetupReport(): Promise<Result<SetupReport, PrismError>>;
   /**
    * Workspace stack rollup, or a single package profile when `packageId`
    * / session selection is set (M-041 Mono-v1).
@@ -706,10 +717,14 @@ function impactContextFor(
   const softKey = `${snapshot.rootPath}\0${snapshot.indexedAt}\0${inventoryPaths.length}`;
   if (softCache.key !== softKey || !softCache.value) {
     softCache.key = softKey;
-    softCache.value = buildSoftImpactIndex({
+    const built = buildSoftImpactIndex({
       workspaceRoot: snapshot.rootPath,
       filePaths: inventoryPaths,
     });
+    softCache.value = {
+      ...built,
+      edges: [...built.edges, ...assetImportEdges(snapshot.files)],
+    };
   }
   const soft = softCache.value;
   const softEdges = soft.edges;
@@ -1025,27 +1040,6 @@ export function createWorkspace(options: {
     }
     return ok(lastSnapshot);
   };
-  /**
-   * Impact gate plus the plan §4.6 language gate for a target: an
-   * unsupported-language target, or a repo under 20% TS/JS, is
-   * `PRISM_UNSUPPORTED (reason: language)` — never a guessed answer.
-   */
-  const ensureSupported = (target?: {
-    kind: string;
-    id: string;
-    path?: string;
-  }): Result<IndexSnapshot, PrismError> => {
-    const gate = ensureImpact();
-    if (!gate.ok) return gate;
-    const targetPath =
-      target?.path ?? (target?.kind === "file" ? target.id : undefined);
-    const refusal = languageGate(
-      gate.value.files.map((f) => f.path),
-      targetPath,
-    );
-    return refusal ? err(refusal) : gate;
-  };
-
   const ensureStack = (): Result<
     NonNullable<PrismEnginePorts["stack"]>,
     PrismError
@@ -1411,6 +1405,77 @@ export function createWorkspace(options: {
         }),
       );
     },
+    async getSetupReport() {
+      const gate = ensureImpact();
+      if (!gate.ok) return gate;
+      const dna = await this.getDna();
+      if (!dna.ok) return dna;
+      const counts = new Map<
+        string,
+        { files: number; text: number; sample: string }
+      >();
+      for (const f of gate.value.files) {
+        if (f.status !== "analyzed") continue;
+        const language = languageLabelOf(f.path);
+        const row = counts.get(language) ?? {
+          files: 0,
+          text: 0,
+          sample: f.path,
+        };
+        row.files += 1;
+        if (parseConfidenceOf(f.pluginId) === "text") row.text += 1;
+        counts.set(language, row);
+      }
+      const plan = await resolveVerifyPlan(rootPath);
+      const pm = dna.value.packageManager ?? workspacePackageManager(rootPath);
+      // Non-JS stacks (M-108): one file per language finds each project and
+      // the checks it would run, the same resolver the receipt uses.
+      const stacks = resolveStackChecks(
+        rootPath,
+        [...counts]
+          .filter(([language]) => language !== "TypeScript/JavaScript")
+          .map(([, row]) => row.sample),
+      );
+      const where = (cwd: string) => (cwd ? ` (in ${cwd})` : "");
+      return ok({
+        languages: [...counts]
+          .map(([language, row]) => ({
+            language,
+            files: row.files,
+            confidence: row.text > 0 ? ("text" as const) : ("parsed" as const),
+          }))
+          .sort(
+            (a, b) => b.files - a.files || a.language.localeCompare(b.language),
+          ),
+        ...(dna.value.packageManager
+          ? { packageManager: dna.value.packageManager }
+          : {}),
+        testRunners: dna.value.testRunners,
+        frameworks: dna.value.frameworks,
+        checks: [
+          ...plan.steps.map((step) => ({ cwd: "", stack: null, step })),
+          ...stacks.flatMap((g) =>
+            g.steps.map((step) => ({ cwd: g.cwd, stack: g.stack, step })),
+          ),
+        ].map(({ cwd, stack, step }) => ({
+          name: stack ? `${stack} ${step.name}` : step.name,
+          command: `${
+            step.kind === "package-script"
+              ? `${pm} run ${step.script}`
+              : step.argv.join(" ")
+          }${where(cwd)}`,
+        })),
+        missingChecks: [
+          ...plan.absent,
+          ...stacks.flatMap((g) =>
+            g.skipped.map((c) => ({
+              name: `${g.stack} ${c.name}`,
+              reason: c.reason,
+            })),
+          ),
+        ],
+      });
+    },
     async getStackProfile(profileOptions) {
       const rollup = await loadWorkspaceRollup();
       if (!rollup.ok) return rollup;
@@ -1515,8 +1580,6 @@ export function createWorkspace(options: {
       const snapshot =
         input.allowStale && warmSnapshot ? warmSnapshot : current;
       const stale = snapshot !== current;
-      const languageRefusal = languageGate(snapshot.files.map((f) => f.path));
-      if (languageRefusal) return err(languageRefusal);
       const task = input.task.trim();
       if (!task) {
         return err(
@@ -1562,17 +1625,28 @@ export function createWorkspace(options: {
       });
       if (!stale) warmSnapshot = snapshot;
       const missed = await pastMissReasons(lastSnapshot.rootPath);
-      if (missed.size === 0) return ok(prepared);
-      return ok({
-        ...prepared,
-        pack: {
-          ...prepared.pack,
-          files: prepared.pack.files.map((file) => {
-            const reason = missed.get(file.path);
-            return reason ? { ...file, why: [...file.why, reason] } : file;
-          }),
-        },
-      });
+      const withMisses =
+        missed.size === 0
+          ? prepared
+          : {
+              ...prepared,
+              pack: {
+                ...prepared.pack,
+                files: prepared.pack.files.map((file) => {
+                  const reason = missed.get(file.path);
+                  return reason
+                    ? { ...file, why: [...file.why, reason] }
+                    : file;
+                }),
+              },
+            };
+      return ok(
+        withParseConfidence(
+          withMisses,
+          lastSnapshot.files,
+          withMisses.pack.files.map((f) => f.path),
+        ),
+      );
     },
     listFindings() {
       const gate = ensureOpen();
@@ -1832,7 +1906,7 @@ export function createWorkspace(options: {
             path: topFrame.path!,
           }
         : { kind: "file" as const, id: topFrame.path! };
-      const supported = ensureSupported(target);
+      const supported = ensureImpact();
       const blast = supported.ok
         ? computeBlastRadius(
             target,
@@ -1852,9 +1926,9 @@ export function createWorkspace(options: {
       } satisfies TraceToCode);
     },
     async blastRadius(input) {
-      const gate = ensureSupported(input);
+      const gate = ensureImpact();
       if (!gate.ok) return gate;
-      return computeBlastRadius(
+      const report = computeBlastRadius(
         input,
         impactContextFor(
           gate.value,
@@ -1863,9 +1937,16 @@ export function createWorkspace(options: {
           input.intent,
         ),
       );
+      if (!report.ok) return report;
+      return ok(
+        withParseConfidence(report.value, gate.value.files, [
+          report.value.origin.path ?? report.value.origin.id,
+          ...report.value.affectedFiles.map((f) => f.path),
+        ]),
+      );
     },
     async safeDelete(input) {
-      const gate = ensureSupported(input);
+      const gate = ensureImpact();
       if (!gate.ok) return gate;
       return computeSafeDelete(
         input,
@@ -1873,7 +1954,7 @@ export function createWorkspace(options: {
       );
     },
     async renameImpact(input) {
-      const gate = ensureSupported(input);
+      const gate = ensureImpact();
       if (!gate.ok) return gate;
       return computeRenameImpact(
         input,
@@ -1881,7 +1962,7 @@ export function createWorkspace(options: {
       );
     },
     async testImpact(input) {
-      const gate = ensureSupported(input);
+      const gate = ensureImpact();
       if (!gate.ok) return gate;
       return computeTestImpact(input, {
         ...impactContextFor(
@@ -1906,24 +1987,17 @@ export function createWorkspace(options: {
       });
     },
     async reviewChanges(input) {
-      const gate = ensureSupported();
+      const gate = ensureImpact();
       if (!gate.ok) return gate;
       const context = {
         ...impactContextFor(gate.value, false, softImpactCache),
         ...coChangeFor(gate.value),
       };
-      const inventory = gate.value.files.map((f) => f.path);
-      const unsupported: { path: string; message: string }[] = [];
       const paths = [
         ...new Set(
           input.paths.map((p) => p.replace(/\\/g, "/").replace(/^\.\//, "")),
         ),
-      ].filter((path) => {
-        // Plan §4.6 / RC-6: unsupported-language paths are listed, not analysed.
-        const refusal = languageGate(inventory, path);
-        if (refusal) unsupported.push({ path, message: refusal.message });
-        return refusal === null;
-      });
+      ];
       // RC-3: a huge diff analyses the 100 source files with the most
       // importers, plus operational files (workflows, vercel.json) that
       // nothing imports. Those decide what runs, so dropping them hides
@@ -2017,7 +2091,6 @@ export function createWorkspace(options: {
         totalAffectedFiles,
         totalTestsAffected,
         totalBreakingChanges,
-        ...(unsupported.length > 0 ? { unsupported } : {}),
         ...(selected.truncated ? { truncated: selected.truncated } : {}),
         ...(judgments.length > 0 ? { judgments } : {}),
         reading: buildCodeReading({

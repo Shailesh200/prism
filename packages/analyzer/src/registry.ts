@@ -34,6 +34,7 @@ function toInfo(plugin: LanguagePlugin): LanguagePluginInfo {
 export class PluginRegistry {
   private readonly byId = new Map<string, LanguagePlugin>();
   private readonly byExtension = new Map<string, string>();
+  private readonly fallbacks: LanguagePlugin[] = [];
 
   register(plugin: LanguagePlugin): Result<LanguagePluginInfo, PrismError> {
     const id = plugin.id.trim();
@@ -82,7 +83,7 @@ export class PluginRegistry {
       );
     }
 
-    for (const ext of extensions) {
+    for (const ext of plugin.fallback ? [] : extensions) {
       const owner = this.byExtension.get(ext);
       if (owner !== undefined) {
         return err(
@@ -101,9 +102,8 @@ export class PluginRegistry {
       extensions,
     };
     this.byId.set(id, normalized);
-    for (const ext of extensions) {
-      this.byExtension.set(ext, id);
-    }
+    if (normalized.fallback) this.fallbacks.push(normalized);
+    else for (const ext of extensions) this.byExtension.set(ext, id);
     return ok(toInfo(normalized));
   }
 
@@ -121,8 +121,9 @@ export class PluginRegistry {
     const slash = Math.max(path.lastIndexOf("/"), path.lastIndexOf("\\"));
     const base = slash >= 0 ? path.slice(slash + 1) : path;
     const dot = base.lastIndexOf(".");
-    if (dot <= 0) return undefined;
-    return this.resolveByExtension(base.slice(dot));
+    const owner =
+      dot > 0 ? this.resolveByExtension(base.slice(dot)) : undefined;
+    return owner ?? this.fallbacks.find((plugin) => plugin.detect({ path }));
   }
 
   list(): readonly LanguagePluginInfo[] {
