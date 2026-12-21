@@ -1,0 +1,42 @@
+---
+title: "2.1.0 — Modes, review that follows your repo, a shareable setup"
+description: "Work in Dev, QA or Architect mode, review against your repo's own guidelines and add-on skills, share your setup in one file, and install in 16 agents."
+version: "2.1.0"
+---
+
+Prism 2.1 turns the checks from 2.0 into a working setup: a mode for how the agent works, habits for what it repeats, a review that follows your repo, and one file to share it all.
+
+## Start or upgrade
+
+```bash
+npm install -g @prismapp/cli && prism install all
+```
+
+Already on 2.0? Run `prism upgrade`. Sessions now say when a new version is out.
+
+## Modes
+
+`/prism-dev` writes code, `/prism-qa` writes and runs tests, `/prism-architect` plans. The mode stays for the session. Type `/prism` for a short guide to your own setup.
+
+## Review that follows your repo
+
+- The review checks load, probes the values just below and above each limit, reads the functions a change calls, and re-checks before it reports. `/prism-review --deep` adds a second pass by a fresh agent.
+- Prism finds your guidelines (CONTRIBUTING, ADRs, agent rule files, lint configs) and gives each mode the part it needs. Add your own with `prism guideline add`.
+- Review add-ons run a skill such as `llm-council` after Prism's pass. Prism's own checks always run first.
+
+## Share your setup
+
+`prism setup export` writes what you customised to `prism.setup.json`: lenses, habits, guidelines, review add-ons, subagents, MCP servers and hooks. Secrets become `${ENV}` placeholders. Commit it, and a teammate runs `prism setup apply`. Anything that runs code needs a yes first. The index and your history never leave your machine. See [Share your setup](/docs/guides/share-your-setup).
+
+## 16 agents, more languages
+
+`prism install` now sets up Claude Code, Cursor, Codex, opencode, Gemini CLI, Qwen Code, Windsurf, Kiro, Copilot CLI, Copilot in VS Code, Cline, Amp, Factory Droid, Zed, Kilo Code and Goose. Python, Go, Java, Kotlin, C#, Rust, Ruby and PHP are parsed, and Docker, Terraform, Kubernetes, Helm and CI files are linked to the code they run.
+
+## Also new
+
+- Only the affected tests run after a change, for pytest, Go, Cargo, Maven, Gradle, .NET, RSpec and PHPUnit.
+- `prism explain --trace` maps a stack trace or CI log to the code and its recent commits.
+- "Index busy" is quieter and honest about why.
+- Handoff notes between sessions, a warning when two agents edit the same file, and tips under the receipt (off with `"tips": false`).
+
+The full list is in the [changelog](/changelog).

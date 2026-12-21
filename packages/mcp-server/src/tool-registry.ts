@@ -9,7 +9,7 @@
  */
 
 import type { McpServer } from "@modelcontextprotocol/sdk/server/mcp.js";
-import type { PrismWorkspace } from "@repo-prism/core";
+import { PRISM_CORE_VERSION, type PrismWorkspace } from "@repo-prism/core";
 import { DAEMON_TIMEOUT, type DaemonOutcome } from "@repo-prism/daemon";
 import {
   PROTECTED_TOOL_NAMES,
@@ -21,7 +21,7 @@ import {
   type Result,
 } from "@repo-prism/shared";
 import { recordEvent } from "@repo-prism/shared/events";
-import { reportUsage } from "@repo-prism/shared/pulse";
+import { pulseClient, reportUsage } from "@repo-prism/shared/pulse";
 import { z, type ZodRawShape } from "zod";
 import { toMcpError, toMcpErrorFromThrown } from "./errors.js";
 import { STILL_INDEXING, type WorkspaceSession } from "./session.js";
@@ -179,12 +179,15 @@ export function registerTools(
             },
             { env },
           );
+          const client = pulseClient(server.server.getClientVersion()?.name);
           reportUsage(
             {
               surface: "mcp",
               name: tool.name,
               result: ok ? "ok" : "failed",
               ms: Date.now() - started,
+              version: PRISM_CORE_VERSION,
+              ...(client ? { client } : {}),
               ...(code ? { code } : {}),
             },
             env,

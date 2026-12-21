@@ -9,6 +9,8 @@
  */
 
 import { McpServer } from "@modelcontextprotocol/sdk/server/mcp.js";
+import { PRISM_CORE_VERSION } from "@repo-prism/core";
+import { pulseClient, reportUsage } from "@repo-prism/shared/pulse";
 import { StdioServerTransport } from "@modelcontextprotocol/sdk/server/stdio.js";
 import {
   ErrorCode,
@@ -142,6 +144,21 @@ export function createPrismMcpServer(
   /** Ask for roots only while the launch cwd resolved to nothing git-backed. */
   const applyClientRootsIfWeak = async (): Promise<void> => {
     if (binding.source() === "cwd") await applyClientRoots();
+  };
+
+  // One `mcp_start` per connection: which agent runs Prism, on which version.
+  server.server.oninitialized = () => {
+    const client = pulseClient(server.server.getClientVersion()?.name);
+    reportUsage(
+      {
+        surface: "mcp",
+        name: "start",
+        result: "ok",
+        version: PRISM_CORE_VERSION,
+        ...(client ? { client } : {}),
+      },
+      options.env ?? process.env,
+    );
   };
 
   // A folder opened (or changed) after startup re-resolves without a restart.

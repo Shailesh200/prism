@@ -8,7 +8,7 @@ server, and no Prism cloud.
 | Question | Answer |
 |---|---|
 | Does my source code leave my machine? | No. |
-| Is there telemetry, analytics, or crash reporting? | A usage ping: the command or tool name, and whether it worked. No code, paths, or prompts. `PRISM_PULSE=0` turns it off. |
+| Is there telemetry, analytics, or crash reporting? | A usage ping: the command or tool name, whether it worked, the Prism version, and which agent ran it. No code, paths, or prompts. `PRISM_PULSE=0` turns it off. |
 | Is there an account or licence check? | No. |
 | Does Prism ever make a network request? | A daily update check, and a usage ping. Analysis makes none. Upgrades install only when you run `prism upgrade`, or opt in with `"autoUpgrade": true`. |
 | Where is my data stored? | `~/.prism/` on your machine. Nothing is written into your checkout. |
@@ -32,9 +32,13 @@ Local checkouts never check. Set `PRISM_SKIP_SELF_UPDATE=1` to turn it off.
 
 When a command finishes, or an MCP tool returns, Prism posts one event to
 `https://pulse.shaileshjha.in`. The event is the command or tool name, whether
-it worked, and how long it took. It does not include source, paths, prompts,
-or the text of an error. Set `PRISM_PULSE=0` to turn it off. It is also off
-in CI and in tests.
+it worked, how long it took, the Prism version, and which agent ran it: the
+`prism install` target, or the name the agent gives the MCP server when it
+connects (for example `claude-code`). The MCP server also posts `mcp_start`
+once per connection, with the same version and agent name, so it is visible
+which agents Prism runs in. It does not include source, paths, prompts, repo
+names, or the text of an error. Set `PRISM_PULSE=0` to turn it off. It is also
+off in CI and in tests.
 
 ## What is proven, not just claimed
 

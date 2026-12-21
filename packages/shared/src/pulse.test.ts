@@ -1,7 +1,78 @@
 import { describe, expect, it } from "vitest";
-import { pulseEnabled, pulseName, reportUsage, usagePayload } from "./pulse.js";
+import {
+  pulseClient,
+  pulseEnabled,
+  pulseName,
+  reportUsage,
+  sendLimitMs,
+  usagePayload,
+} from "./pulse.js";
 
 describe("usage payload", () => {
+  it("reports an MCP start with the agent and the version, and no tool", () => {
+    expect(
+      usagePayload({
+        surface: "mcp",
+        name: "start",
+        result: "ok",
+        client: "claude-code",
+        version: "2.1.0",
+      }),
+    ).toEqual({
+      name: "mcp_start",
+      url: "/mcp/start",
+      data: { result: "ok", version: "2.1.0", client: "claude-code" },
+    });
+  });
+
+  it("tags a tool call with the agent and the version", () => {
+    expect(
+      usagePayload({
+        surface: "mcp",
+        name: "graph",
+        result: "ok",
+        client: "gemini-cli-mcp-client",
+        version: "2.1.0",
+      }).data,
+    ).toEqual({
+      result: "ok",
+      tool: "graph",
+      version: "2.1.0",
+      client: "gemini-cli-mcp-client",
+    });
+  });
+
+  it("turns a handshake name into a short slug, and drops what is not one", () => {
+    expect(pulseClient("Visual Studio Code")).toBe("visual-studio-code");
+    expect(pulseClient("cursor-vscode")).toBe("cursor-vscode");
+    expect(pulseClient("")).toBeUndefined();
+    expect(pulseClient("***")).toBeUndefined();
+    expect(pulseClient("1password-agent")).toBeUndefined();
+  });
+
+  it("gives setup commands and the MCP server time for a cold first send", () => {
+    expect(sendLimitMs({ surface: "cli", name: "index", result: "ok" })).toBe(
+      400,
+    );
+    expect(sendLimitMs({ surface: "cli", name: "install", result: "ok" })).toBe(
+      3000,
+    );
+    expect(sendLimitMs({ surface: "mcp", name: "start", result: "ok" })).toBe(
+      5000,
+    );
+  });
+
+  it("drops a version that is not a semver", () => {
+    expect(
+      usagePayload({
+        surface: "cli",
+        name: "index",
+        result: "ok",
+        version: "/Users/me",
+      }).data,
+    ).toEqual({ command: "index", result: "ok" });
+  });
+
   it("sends the tool name and the result, and nothing from the repo", () => {
     const body = usagePayload({
       surface: "mcp",

@@ -53,6 +53,7 @@ function reportCommand(
           : code === ExitCode.FINDINGS
             ? "findings"
             : "failed",
+      version: PRISM_CORE_VERSION,
       ...(name === "install" && client && INSTALL_CLIENTS.has(client)
         ? { client }
         : {}),

@@ -11,6 +11,19 @@ a supported configuration.
 
 ## Unreleased
 
+## 2.1.0 — Modes, review that follows your repo, a shareable setup, 16 agents
+
+- **Modes.** `/prism-dev` writes code, `/prism-qa` writes and runs tests, `/prism-architect` plans. The mode stays for the session; Prism only suggests a switch.
+- **Slash commands.** `/prism` (a guide to your own setup), `/prism-habit`, `/prism-review`, `/prism-index`, `/prism-impact`, `/prism-delete`, `/prism-overview`, `/prism-guideline`, `/prism-setup`, `/prism-handoff`, `/prism-upgrade`. `prism install` writes them for Claude Code and Cursor.
+- **Review.** Checks load (races, a query per item, memory that only grows), probes just below and above each limit, reads the functions a change calls, and re-checks before it reports. `--deep` adds a second pass by a fresh agent. Repo guidelines (CONTRIBUTING, ADRs, agent rule files, lint configs) are found automatically; add your own with `prism guideline add`. Review add-ons run a skill such as `llm-council` after Prism's pass, never instead of it.
+- **Share your setup.** `prism setup export` writes your lenses, habits, guidelines, review add-ons, subagents, MCP servers and hooks to `prism.setup.json`, with secrets turned into `${ENV}` placeholders. `prism setup apply` writes it into each agent's own files and asks before anything that runs code. The index and your history are never in it.
+- **16 agents.** `prism install` sets up Claude Code, Cursor, Codex, opencode, Gemini CLI, Qwen Code, Windsurf (Devin), Kiro, Copilot CLI, Copilot in VS Code, Cline, Amp, Factory Droid, Zed, Kilo Code and Goose. `prism install agents-md` covers the rest.
+- **Languages.** Python, Go, Java, Kotlin, C#, Rust, Ruby and PHP are parsed. Vue, Svelte, Astro, CSS, Dockerfiles, compose, Terraform, Kubernetes, Helm and CI files are linked. Anything else gets a text fallback, and answers say whether they were parsed or read as text.
+- **Proof after the change.** The stop hook runs only the affected tests for pytest, Go, Cargo, Maven, Gradle, .NET, RSpec and PHPUnit. `prepare_change` takes acceptance points and `guard_session` checks them. `prism explain --trace` maps a stack trace or CI log to code.
+- **Fewer surprises.** "Index busy" says so at most once every 5 minutes, and stays silent when the daemon is missing or older than the plugin. The index save is one transaction again. A change to docs only no longer fails on unrelated checks. Habits have no length limit.
+- **Also.** Tips under the receipt (off with `"tips": false`), an update notice at session start, `prism upgrade` with npm, bun, pnpm or Volta (opt-in `"autoUpgrade": true`), handoff notes between sessions, a warning when two agents edit the same file, learning from reverted changes, `prism bench setup`, and `prism tools` to turn off tools you never use.
+- **Usage ping.** Events now carry the Prism version and the agent that ran them, and the MCP server reports `mcp_start` once per connection. Still no code, paths or prompts; `PRISM_PULSE=0` turns it off.
+
 ## 2.0.3 — Review a pull request
 
 - `prism review https://github.com/owner/repo/pull/1` reviews that pull request from the checkout Prism already indexed, and posts a sticky comment that includes the receipt.

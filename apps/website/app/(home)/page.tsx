@@ -423,8 +423,9 @@ export default function HomePage() {
               title="Privacy is the default"
             >
               Runs on your machine. No account, and your code stays here. A
-              usage ping sends the command or tool name and whether it worked.
-              `PRISM_PULSE=0` turns that off.
+              usage ping sends the command or tool name, whether it worked, the
+              Prism version and which agent ran it. `PRISM_PULSE=0` turns that
+              off.
             </Card>
             <Card
               icon={
