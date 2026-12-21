@@ -45,7 +45,7 @@ from. Program `PROGRAM_ai-setup.md` §M-104 items D1, D2, D3. ADR-0070.
 - [x] ADR-0070
 - [x] `verify:milestone` green (see §5)
 - [x] `plans/PROGRESS.md` row updated
-- [ ] Owner review → commit → merge → Verified → snippet
+- [x] Owner review → commit → merge → Verified → snippet
 
 ## 5. Verification
 
