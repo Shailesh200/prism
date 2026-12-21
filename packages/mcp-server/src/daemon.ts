@@ -5,7 +5,10 @@
  * from it is byte-for-byte what the in-process path would have returned.
  */
 
+import { existsSync } from "node:fs";
 import { isAbsolute } from "node:path";
+import { fileURLToPath } from "node:url";
+import { Worker } from "node:worker_threads";
 import type { PrismWorkspace } from "@repo-prism/core";
 import type { DaemonRootRoute, DaemonTool } from "@repo-prism/daemon/server";
 import { PrismErrorCode, err, ok, prismError } from "@repo-prism/shared";
@@ -13,6 +16,7 @@ import { z } from "zod";
 import { daemonBuildId } from "./daemon-attach.js";
 import { recordEvent, traced } from "@repo-prism/shared/events";
 import type { ToolDefinition } from "./tool-registry.js";
+import type { WorkerJob, WorkerReply } from "./daemon-worker.js";
 import { TOOLS } from "./tools.js";
 
 export function daemonToolFor(tool: ToolDefinition): DaemonTool {
@@ -186,17 +190,56 @@ function prewarm(workspace: PrismWorkspace): Promise<void> {
   });
 }
 
+/**
+ * Run an after-index job on the worker thread (`daemon-worker.ts`). False
+ * when the worker could not do it (no saved index yet, worker unavailable,
+ * `PRISM_INDEX_WORKER=0`): the caller then runs it here.
+ */
+export function inWorker(
+  root: string,
+  job: WorkerJob,
+  env: NodeJS.ProcessEnv = process.env,
+  syntheticMs?: number,
+): Promise<boolean> {
+  if (env.PRISM_INDEX_WORKER === "0") return Promise.resolve(false);
+  const script = new URL("./daemon-worker.js", import.meta.url);
+  if (!existsSync(fileURLToPath(script))) return Promise.resolve(false);
+  return new Promise((done) => {
+    let worker: Worker;
+    try {
+      worker = new Worker(script, {
+        workerData: { root, job, ...(syntheticMs ? { syntheticMs } : {}) },
+      });
+    } catch (error) {
+      degraded("daemon.worker", error, root);
+      return done(false);
+    }
+    worker.once("message", (reply: WorkerReply) => {
+      if (!reply.ok) degraded("daemon.worker", new Error(reply.reason), root);
+      done(reply.ok);
+      void worker.terminate();
+    });
+    worker.once("error", (error) => {
+      degraded("daemon.worker", error, root);
+      done(false);
+    });
+    worker.once("exit", () => done(false));
+  });
+}
+
 function hookSnapshot(
   refresh: (workspace: PrismWorkspace) => Promise<unknown>,
   workspace: PrismWorkspace,
 ): Promise<void> {
-  return traced("daemon.hook_snapshot", () => refresh(workspace)).then(
-    () => undefined,
-  );
+  return traced("daemon.hook_snapshot", async () => {
+    if (!(await inWorker(workspace.rootPath, "hook-snapshot")))
+      await refresh(workspace);
+  });
 }
 
 function repoMap(workspace: PrismWorkspace): Promise<void> {
-  return traced("daemon.repo_map", () => {
+  return traced("daemon.repo_map", async () => {
+    if (await inWorker(workspace.rootPath, "repo-map")) return;
     const map = workspace.repoMap({});
     if (!map.ok) degraded("daemon.repo_map", map.error, workspace.rootPath);
   });

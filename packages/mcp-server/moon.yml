@@ -40,6 +40,8 @@ tasks:
     deps:
       - "^:build"
       - "test-support:build"
+      # daemon-worker.integration.test.ts runs the built worker (M-101).
+      - "~:build"
     inputs:
       - "src/**/*"
       - "vitest.integration.config.ts"
