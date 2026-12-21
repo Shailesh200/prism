@@ -6,7 +6,10 @@ import { createClaimsTable, gitCommonDir } from "./claims.js";
 
 /** A repository with a linked worktree, laid out the way git writes it. */
 function repoWithWorktree() {
-  const base = realpathSync(mkdtempSync(join(tmpdir(), "prism-claims-")));
+  // .native, like claims.ts: Windows short names (RUNNER~1) expand to the long form.
+  const base = realpathSync.native(
+    mkdtempSync(join(tmpdir(), "prism-claims-")),
+  );
   const main = join(base, "main");
   const wt = join(base, "wt");
   mkdirSync(join(main, ".git", "worktrees", "wt"), { recursive: true });
