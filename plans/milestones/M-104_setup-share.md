@@ -43,13 +43,15 @@ from. Program `PROGRAM_ai-setup.md` §M-104 items D1, D2, D3. ADR-0070.
 - [x] D3 handoff + PreCompact — `core/src/handoff.test.ts`, `shared/src/hook-config.test.ts`, `plugin/src/hooks.test.ts`
 - [x] Repo config has one meaning — `shared/src/user-config.test.ts` STR-4, hook STR-4
 - [x] ADR-0070
-- [ ] `verify:milestone` green (see §5)
+- [x] `verify:milestone` green (see §5)
 - [x] `plans/PROGRESS.md` row updated
 - [ ] Owner review → commit → merge → Verified → snippet
 
 ## 5. Verification
 
 `bun run verify && bun run scripts/check-test-layers.mjs && bun run test:integration && bun run docs:reference && bun run docs:check && bun run docs:build && bun run scripts/check-plan-progress.mjs && bun run scripts/check-publish-exports.mjs && bun run scripts/check-mcp-start.mjs`
+
+Result 2026-12-21: unit shared 419, core 120, daemon 37, cli 185, mcp-server 143, plugin 58, intelligence 209 (all packages green); integration core 99, mcp-server 75, cli 149, indexer 8, shared 4, analyzer 1; docs:check ok (42 pages); docs:build ok. Under load from other worktrees a few hook timing tests failed once and passed alone (plugin STR-2, R2, HOOK-STOP-1, stop-wait wake, busy-daemon lens). The worktree's `better-sqlite3` had no native build (`bun install` script failed); copied the main checkout's build to run the suite.
 
 End-to-end demo (two temp homes, two temp repos, `PRISM_DAEMON=0`, built CLI):
 
