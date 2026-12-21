@@ -164,6 +164,6 @@ Arguments: `kind`, `id`, `path`, `limit`.
 
 ## `workspace_status`
 
-Compact workspace readiness: path, whether an index is loaded, indexedAt, freshness, git availability, whether a Prism cache directory exists, and dependency-graph node/edge counts. Call this when a previous tool failed or to confirm the session is ready before a review.
+Compact workspace readiness: path, whether an index is loaded, indexedAt, freshness, git availability, whether a Prism cache directory exists, dependency-graph node/edge counts, and whether the repo's prism.setup.json is applied. Call this when a previous tool failed or to confirm the session is ready before a review.
 
 Takes no arguments.

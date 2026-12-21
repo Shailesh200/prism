@@ -4,6 +4,7 @@
  * in-process Core without a special case for "the daemon died mid-call".
  */
 
+import type { ClaimConflict } from "./claims.js";
 import { spawn } from "node:child_process";
 import { openSync, readFileSync, statSync } from "node:fs";
 import { mkdir } from "node:fs/promises";
@@ -143,6 +144,30 @@ export async function callDaemonTool<T = unknown>(
     { root: input.root, tool: input.tool, args: input.args ?? {} },
     { ...input, timeoutMs: input.timeoutMs ?? 120_000 },
   );
+}
+
+/**
+ * Record this session's files with the daemon and get back the other live
+ * sessions that hold any of them (M-104 parallel agents).
+ */
+export async function claimFiles(
+  input: {
+    readonly root: string;
+    readonly sessionId: string;
+    readonly files?: readonly string[];
+    readonly edited?: readonly string[];
+    readonly against?: "files" | "edited";
+  } & ClientOptions,
+): Promise<DaemonOutcome<{ readonly conflicts: readonly ClaimConflict[] }>> {
+  const env = input.env ?? process.env;
+  const record = await liveRecord(env);
+  if (typeof record === "string")
+    return { kind: "unavailable", reason: record };
+  const { env: _env, timeoutMs, buildId: _build, ...body } = input;
+  return request(record, "POST", "/v1/claims", body, {
+    env,
+    timeoutMs: timeoutMs ?? 500,
+  });
 }
 
 /** Ask the daemon to open and index `root` in the background. */

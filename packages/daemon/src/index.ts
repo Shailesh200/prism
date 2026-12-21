@@ -5,6 +5,7 @@ export {
   DAEMON_TIMEOUT,
   callDaemonRoute,
   callDaemonTool,
+  claimFiles,
   compareBuildIds,
   compareVersions,
   daemonHealth,
@@ -34,6 +35,14 @@ export {
   daemonLogPath,
   daemonRecordPath,
 } from "./paths.js";
+export {
+  CLAIM_IDLE_MS,
+  createClaimsTable,
+  gitCommonDir,
+  type Claim,
+  type ClaimConflict,
+  type ClaimsTable,
+} from "./claims.js";
 export {
   isProcessAlive,
   readDaemonRecord,

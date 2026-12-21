@@ -1,5 +1,7 @@
 /**
- * `.prism/config.json` — shared indexing knobs for CLI and IDE (M-057 P-B6).
+ * The repository config, `~/.prism/workspaces/<key>/config.json` — indexing
+ * knobs and the per-repository strength for CLI and IDE (M-057 P-B6). It is
+ * never inside the repository; the shared, committed file is `prism.setup.json`.
  *
  * Precedence when indexing: explicit IndexWorkspaceOptions / CLI flags >
  * this file > indexer defaults.
@@ -31,7 +33,8 @@ export const PrismConfigSchema = z
 export type PrismConfig = z.infer<typeof PrismConfigSchema>;
 
 export const PRISM_CONFIG_FILENAME = "config.json";
-export const PRISM_CONFIG_RELATIVE_PATH = `.prism/${PRISM_CONFIG_FILENAME}`;
+/** How messages name the repository config (its folder is keyed per repository). */
+export const PRISM_CONFIG_RELATIVE_PATH = `~/.prism/workspaces/<key>/${PRISM_CONFIG_FILENAME}`;
 
 /** Parse and validate a config JSON value. */
 export function parsePrismConfig(
@@ -121,7 +124,7 @@ export function maxFileSizeOptionToBytes(
 
 /**
  * Reverse of {@link maxFileSizeOptionToBytes} for hydrating the IDE settings
- * UI from `.prism/config.json`. Returns undefined for byte values that do not
+ * UI from the repository config. Returns undefined for byte values that do not
  * map to an option (custom hand-edited sizes) so callers leave the current
  * selection untouched instead of snapping to a wrong bucket.
  */

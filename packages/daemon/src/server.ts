@@ -32,6 +32,7 @@ import { BUILD_HEADER, type DaemonStatus, daemonHealth } from "./client.js";
 import { type DaemonConfig, readDaemonConfig } from "./config.js";
 import { daemonDir } from "./paths.js";
 import { createWorkspacePool, type WorkspacePool } from "./pool.js";
+import { createClaimsTable } from "./claims.js";
 import {
   type DaemonRecord,
   isProcessAlive,
@@ -269,6 +270,7 @@ export async function startDaemon(
     ...(options.openWorkspace ? { openWorkspace: options.openWorkspace } : {}),
   });
 
+  const claims = createClaimsTable();
   const token = newDaemonToken();
   const startedAt = new Date().toISOString();
   let lastRequest = Date.now();
@@ -352,6 +354,25 @@ export async function startDaemon(
         PrismErrorCode.INVALID_PATH,
         "root must be an absolute path",
       );
+    }
+
+    if (path === "/v1/claims") {
+      // Parallel agents (M-104): record this session's files, answer who else holds them.
+      const strings = (value: unknown) =>
+        Array.isArray(value)
+          ? value.filter((v): v is string => typeof v === "string").slice(0, 500)
+          : [];
+      if (typeof body.sessionId !== "string" || !body.sessionId) {
+        return fail(res, 400, PrismErrorCode.VALIDATION, "sessionId is required");
+      }
+      const conflicts = claims.claim({
+        root,
+        sessionId: body.sessionId,
+        files: strings(body.files),
+        edited: strings(body.edited),
+        against: body.against === "edited" ? "edited" : "files",
+      });
+      return send(res, 200, { ok: true, value: { conflicts } });
     }
 
     if (path === "/v1/workspaces") {

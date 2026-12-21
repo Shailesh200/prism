@@ -44,4 +44,4 @@ prism strength off --repo
 | lite | Session rules and the stop receipt. The prompt and edit hooks stay quiet. |
 | off | The hooks say nothing. MCP tools still answer when called. |
 
-Without `--repo`, the level is written to `~/.prism/config.json`. `--repo` writes `.prism/config.json` for this repository, and that one wins.
+Without `--repo`, the level is written to `~/.prism/config.json`. `--repo` writes this repository's config, `~/.prism/workspaces/<key>/config.json` (outside the repository), and that one wins.

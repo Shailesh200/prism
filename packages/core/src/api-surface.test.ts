@@ -10,6 +10,10 @@ const PRISM_CLIENT_KEYS = [
   "listLanguagePlugins",
   "listStackDetectors",
   "openRepository",
+  "setupApply",
+  "setupExport",
+  "setupPlan",
+  "setupStatus",
   "version",
 ] as const;
 

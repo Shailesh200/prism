@@ -26,6 +26,7 @@ use this page when you need the exhaustive index.
 | `prism forget` | forget |
 | `prism graph` | graph |
 | `prism habit` | habit |
+| `prism handoff` | handoff |
 | `prism index` | index |
 | `prism install` | install |
 | `prism lens` | lens |
@@ -40,6 +41,7 @@ use this page when you need the exhaustive index.
 | `prism review` | review |
 | `prism route` | route |
 | `prism safe-delete` | safe-delete |
+| `prism setup` | setup |
 | `prism start` | start |
 | `prism stats` | stats |
 | `prism strength` | strength |

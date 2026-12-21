@@ -14,6 +14,7 @@ import { daemonBuildId } from "./daemon-attach.js";
 import { recordEvent } from "@repo-prism/shared/events";
 import type { ToolDefinition } from "./tool-registry.js";
 import { TOOLS } from "./tools.js";
+import { handoffQuietly } from "./safety/handoff.js";
 
 export function daemonToolFor(tool: ToolDefinition): DaemonTool {
   const schema = z.object(tool.inputSchema);
@@ -103,14 +104,20 @@ export async function daemonRoutes(): Promise<Map<string, DaemonTool>> {
       "/v1/receipt",
       {
         parseArgs: (raw) => parseWith(ReceiptArgs, raw),
-        call: ({ workspace }, args) => {
+        call: async ({ workspace, env }, args) => {
           const { sessionId, waitMs } = args as z.infer<typeof ReceiptArgs>;
           // P17: stop hook hits this route; do not reindex on the hot path.
-          return receiptService().receipt(workspace, {
+          const receipt = await receiptService().receipt(workspace, {
             ...(sessionId ? { sessionId } : {}),
             ...(waitMs ? { waitMs } : {}),
             reindex: false,
           });
+          // The Stop hook's handoff note (M-104), after the answer is on its way.
+          if (receipt.ok)
+            setImmediate(
+              () => void handoffQuietly(workspace.rootPath, sessionId, env),
+            );
+          return receipt;
         },
       },
     ],
@@ -118,11 +125,18 @@ export async function daemonRoutes(): Promise<Map<string, DaemonTool>> {
       "/v1/receipt-status",
       {
         parseArgs: (raw) => parseWith(ReceiptStatusArgs, raw),
-        call: async ({ workspace }, args) => {
+        call: async ({ workspace, env }, args) => {
           const { id, waitMs } = args as z.infer<typeof ReceiptStatusArgs>;
-          return ok(
-            await receiptService().settle(workspace.rootPath, id, waitMs ?? 0),
+          const settled = await receiptService().settle(
+            workspace.rootPath,
+            id,
+            waitMs ?? 0,
           );
+          // The checks finished: the note gets the final verdict.
+          const done = settled.receipt;
+          if (done && done.checksState !== "pending")
+            void handoffQuietly(workspace.rootPath, done.sessionId, env);
+          return ok(settled);
         },
       },
     ],
@@ -135,6 +149,16 @@ export async function daemonRootRoutes(): Promise<
 > {
   const { recordSessionBaseline } = await import("./safety/receipt-service.js");
   return new Map<string, DaemonRootRoute>([
+    [
+      "/v1/handoff",
+      {
+        parseArgs: (raw) => parseWith(SessionArgs, raw),
+        call: async (root, args) => {
+          const { sessionId } = args as z.infer<typeof SessionArgs>;
+          return ok({ path: await handoffQuietly(root, sessionId) });
+        },
+      },
+    ],
     [
       "/v1/session",
       {

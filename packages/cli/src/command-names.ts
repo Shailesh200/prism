@@ -37,6 +37,8 @@ export const CLI_COMMAND_NAMES = [
   "findings",
   "receipts",
   "lens",
+  "setup",
+  "handoff",
   "habit",
   "remember",
   "forget",

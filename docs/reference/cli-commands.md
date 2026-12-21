@@ -436,6 +436,53 @@ prism route src/cli.ts src/output.ts
 
 ## Memory
 
+### `prism setup [action]`
+
+Share your Prism setup through the repository: export or apply prism.setup.json
+
+| Argument | Meaning |
+|---|---|
+| `[action]` | status (default), export, or apply |
+
+| Option | Meaning |
+|---|---|
+| `--out <path>` | export: write the file here instead of the repository root |
+| `--dry-run` | apply: show what would change, write nothing |
+| `--host <host>` | apply: only this host (claude, cursor, codex, opencode) |
+
+```bash
+prism setup export
+```
+
+```bash
+prism setup apply --dry-run
+```
+
+```bash
+prism setup apply --yes
+```
+
+```bash
+prism setup status
+```
+
+### `prism handoff`
+
+Write this session's handoff note: changed files, verdict, decisions, next steps
+
+| Option | Meaning |
+|---|---|
+| `--session <id>` | The session to write it for (default: the last one) |
+| `--out <path>` | Write it here, e.g. for a teammate (default: ~/.prism) |
+
+```bash
+prism handoff
+```
+
+```bash
+prism handoff --out ./handoff.md
+```
+
 ### `prism habit [action] [name]`
 
 Save routines (e.g. "start my day") that any agent can run through the habits tool
@@ -551,7 +598,7 @@ How much the hooks do: full (default), lite (rules and the stop receipt) or off
 
 | Option | Meaning |
 |---|---|
-| `--repo` | Set it for this repository only (.prism/config.json) |
+| `--repo` | Set it for this repository only (~/.prism/workspaces/<key>/config.json) |
 
 ```bash
 prism strength

@@ -4,6 +4,10 @@ import { allWorkspaceRelative } from "../paths.js";
 import { readSessionBaseline } from "../safety/receipt-service.js";
 import { defineTool } from "../tool-registry.js";
 import { reviewInput, runReview } from "./impact.js";
+import { otherSessions } from "../safety/claims.js";
+
+/** One server process is one agent session for the claims table. */
+const SERVER_SESSION = `mcp-${process.pid}-${Date.now()}`;
 
 export const guardSession = defineTool({
   name: "guard_session",
@@ -55,5 +59,19 @@ export const guardSession = defineTool({
     });
     if (!review.ok) return review;
     return ok({ ...guard.value, review: review.value });
+  },
+  // Parallel agents: files changed here that another live session also changed.
+  async present(value, _args, { workspaceRoot, env }) {
+    const changed = (value as { sessionPaths?: string[] }).sessionPaths ?? [];
+    const others = await otherSessions(
+      workspaceRoot,
+      SERVER_SESSION,
+      { edited: changed },
+      "edited",
+      env,
+    ).catch(() => []);
+    return others.length > 0
+      ? { ...(value as object), otherSessions: others }
+      : value;
   },
 });

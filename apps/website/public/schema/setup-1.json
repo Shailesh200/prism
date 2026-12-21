@@ -1,0 +1,341 @@
+{
+  "type": "object",
+  "properties": {
+    "$schema": {
+      "type": "string"
+    },
+    "version": {
+      "type": "number",
+      "const": 1
+    },
+    "modes": {
+      "type": "object",
+      "properties": {
+        "default": {
+          "type": "string",
+          "enum": [
+            "dev",
+            "qa",
+            "architect"
+          ]
+        }
+      },
+      "additionalProperties": false
+    },
+    "lenses": {
+      "type": "array",
+      "items": {
+        "type": "object",
+        "properties": {
+          "id": {
+            "type": "string",
+            "pattern": "^[a-z][a-z0-9-]{0,39}$"
+          },
+          "name": {
+            "type": "string",
+            "minLength": 1
+          },
+          "role": {
+            "type": "string",
+            "minLength": 1
+          },
+          "focus": {
+            "type": "string",
+            "minLength": 1
+          },
+          "tone": {
+            "type": "string",
+            "default": ""
+          },
+          "checklist": {
+            "type": "array",
+            "items": {
+              "type": "string",
+              "minLength": 1
+            }
+          },
+          "evidence": {
+            "type": "array",
+            "items": {
+              "type": "string",
+              "enum": [
+                "boundaries",
+                "cycles",
+                "rationale",
+                "off-limits",
+                "blast",
+                "test-impact",
+                "verify-plan",
+                "test-layout",
+                "reuse",
+                "house-style",
+                "duplicates"
+              ]
+            }
+          },
+          "procedure": {
+            "type": "string",
+            "default": ""
+          },
+          "enabled": {
+            "type": "boolean",
+            "default": true
+          },
+          "triggers": {
+            "type": "array",
+            "items": {
+              "type": "string",
+              "minLength": 1
+            },
+            "default": []
+          },
+          "checks": {
+            "type": "array",
+            "items": {
+              "type": "string",
+              "enum": [
+                "new_cross_package_edge",
+                "new_value_cycle",
+                "off_limits_touched",
+                "reuse_missed",
+                "new_dependency_added",
+                "untested_new_branch",
+                "untested_changed_symbol",
+                "dependents_not_in_diff",
+                "test_reaches_but_not_run"
+              ]
+            },
+            "default": []
+          }
+        },
+        "required": [
+          "id",
+          "name",
+          "role",
+          "focus",
+          "checklist",
+          "evidence"
+        ],
+        "additionalProperties": false
+      }
+    },
+    "habits": {
+      "type": "array",
+      "items": {
+        "type": "object",
+        "properties": {
+          "name": {
+            "type": "string",
+            "minLength": 1
+          },
+          "description": {
+            "type": "string"
+          },
+          "steps": {
+            "type": "array",
+            "items": {
+              "type": "object",
+              "properties": {
+                "source": {
+                  "type": "string",
+                  "minLength": 1
+                },
+                "action": {
+                  "type": "string",
+                  "minLength": 1
+                },
+                "filter": {
+                  "type": "string",
+                  "minLength": 1
+                }
+              },
+              "required": [
+                "source",
+                "action"
+              ],
+              "additionalProperties": false
+            },
+            "minItems": 1
+          },
+          "output": {
+            "type": "object",
+            "properties": {
+              "format": {
+                "type": "string",
+                "enum": [
+                  "standup",
+                  "summary",
+                  "checklist",
+                  "table",
+                  "free"
+                ]
+              },
+              "template": {
+                "type": "string",
+                "minLength": 1
+              }
+            },
+            "required": [
+              "format"
+            ],
+            "additionalProperties": false
+          }
+        },
+        "required": [
+          "name",
+          "steps",
+          "output"
+        ],
+        "additionalProperties": false
+      }
+    },
+    "guidelines": {},
+    "review": {},
+    "agents": {
+      "type": "array",
+      "items": {
+        "type": "object",
+        "properties": {
+          "name": {
+            "type": "string",
+            "pattern": "^[a-z0-9][a-z0-9_-]{0,63}$"
+          },
+          "description": {
+            "type": "string",
+            "minLength": 1
+          },
+          "model": {
+            "type": "string",
+            "minLength": 1
+          },
+          "tools": {
+            "type": "array",
+            "items": {
+              "type": "string",
+              "minLength": 1
+            }
+          },
+          "mode": {
+            "type": "string",
+            "enum": [
+              "dev",
+              "qa",
+              "architect"
+            ]
+          },
+          "prompt": {
+            "type": "string",
+            "minLength": 1
+          }
+        },
+        "required": [
+          "name",
+          "description",
+          "prompt"
+        ],
+        "additionalProperties": false
+      }
+    },
+    "mcpServers": {
+      "type": "object",
+      "additionalProperties": {
+        "type": "object",
+        "properties": {
+          "command": {
+            "type": "string",
+            "minLength": 1
+          },
+          "args": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          },
+          "env": {
+            "type": "object",
+            "additionalProperties": {
+              "type": "string",
+              "pattern": "^\\$\\{([A-Za-z_][A-Za-z0-9_]*)\\}$"
+            }
+          }
+        },
+        "required": [
+          "command"
+        ],
+        "additionalProperties": false
+      },
+      "propertyNames": {
+        "pattern": "^[a-z0-9][a-z0-9_-]{0,63}$"
+      }
+    },
+    "hooks": {
+      "type": "array",
+      "items": {
+        "type": "object",
+        "properties": {
+          "event": {
+            "type": "string",
+            "pattern": "^[A-Z][A-Za-z]+$"
+          },
+          "command": {
+            "type": "string",
+            "minLength": 1
+          },
+          "matcher": {
+            "type": "string",
+            "minLength": 1
+          }
+        },
+        "required": [
+          "event",
+          "command"
+        ],
+        "additionalProperties": false
+      }
+    },
+    "settings": {
+      "type": "object",
+      "properties": {
+        "strength": {
+          "type": "string",
+          "enum": [
+            "full",
+            "lite",
+            "off"
+          ]
+        },
+        "extraTools": {
+          "type": "array",
+          "items": {
+            "type": "string",
+            "minLength": 1
+          }
+        },
+        "tips": {
+          "type": "boolean"
+        }
+      },
+      "additionalProperties": false
+    },
+    "hosts": {
+      "type": "array",
+      "items": {
+        "type": "string",
+        "enum": [
+          "claude",
+          "cursor",
+          "codex",
+          "opencode"
+        ]
+      }
+    }
+  },
+  "required": [
+    "version"
+  ],
+  "additionalProperties": false,
+  "$schema": "http://json-schema.org/draft-07/schema#",
+  "$id": "https://www.prismhq.in/schema/setup-1.json",
+  "title": "prism.setup.json",
+  "description": "A shared Prism setup: lenses, habits, agents, MCP servers, hooks and settings. Written by `prism setup export`, applied by `prism setup apply`."
+}

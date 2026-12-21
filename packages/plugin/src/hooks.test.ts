@@ -403,7 +403,7 @@ describe("prism-hook", () => {
     expect(lastEvent(home)).toMatchObject({ reason: "strength lite" });
   });
 
-  it("STR-4 the repository's .prism/config.json overrides ~/.prism/config.json", () => {
+  it("STR-4 the repository config (~/.prism/workspaces/<key>/config.json) overrides ~/.prism/config.json", () => {
     const { home, cwd } = layout({
       orientation: "Prism · demo: a library.",
       offLimits: [],
@@ -414,9 +414,14 @@ describe("prism-hook", () => {
       join(home, "config.json"),
       JSON.stringify({ strength: "off" }),
     );
+    // A `.prism/config.json` inside the repository is not read any more.
     mkdirSync(join(cwd, ".prism"), { recursive: true });
     writeFileSync(
       join(cwd, ".prism", "config.json"),
+      JSON.stringify({ strength: "off" }),
+    );
+    writeFileSync(
+      join(home, "workspaces", workspaceHash(cwd), "config.json"),
       JSON.stringify({ strength: "full" }),
     );
     const context = run("session", home, { cwd }).hookSpecificOutput

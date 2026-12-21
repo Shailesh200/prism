@@ -272,7 +272,7 @@ describe("refreshClaudeHooks", () => {
         { kind: "updated", from: "2.0.0-pre", backup: "/b" },
         "user",
       ),
-    ).toMatch(/^Prism updated its Claude Code hooks to 2\.0\.0 \(backup \/b\)/);
+    ).toMatch(/^Prism updated its Claude Code hooks to 2\.1\.0 \(backup \/b\)/);
     expect(hookRefreshLine({ kind: "current" }, "user")).toBeNull();
     expect(hookRefreshLine({ kind: "other-pack" }, "user")).toBeNull();
   });

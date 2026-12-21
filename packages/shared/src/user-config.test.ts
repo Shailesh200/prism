@@ -1,7 +1,9 @@
 import { mkdirSync, mkdtempSync, readFileSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
+import { dirname } from "node:path";
 import { describe, expect, it } from "vitest";
+import { workspaceConfigPath } from "./prism-home.js";
 import {
   extraToolsFromEnv,
   loadUserConfigSync,
@@ -59,10 +61,15 @@ describe("strength (plan P5)", () => {
   it("STR-4 a repository override wins and keeps the repo's index knobs", () => {
     const { env, root } = fresh();
     setStrength("off", { scope: "user" }, env);
+    // The repository config lives under ~/.prism/workspaces/<key>, the file
+    // indexing reads; a `.prism/config.json` inside the repository is ignored.
+    const repoConfig = workspaceConfigPath(root, env);
+    mkdirSync(dirname(repoConfig), { recursive: true });
+    writeFileSync(repoConfig, JSON.stringify({ excludeGlobs: ["gen/**"] }));
     mkdirSync(join(root, ".prism"));
     writeFileSync(
       join(root, ".prism", "config.json"),
-      JSON.stringify({ excludeGlobs: ["gen/**"] }),
+      JSON.stringify({ strength: "full" }),
     );
     expect(setStrength("lite", { scope: "repo", root }, env).ok).toBe(true);
     expect(resolveStrength(root, env)).toMatchObject({
@@ -70,7 +77,7 @@ describe("strength (plan P5)", () => {
       value: { strength: "lite", source: "repo" },
     });
     expect(
-      JSON.parse(readFileSync(join(root, ".prism", "config.json"), "utf8")),
+      JSON.parse(readFileSync(repoConfig, "utf8")),
     ).toEqual({
       excludeGlobs: ["gen/**"],
       strength: "lite",

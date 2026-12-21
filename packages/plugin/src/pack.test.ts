@@ -180,6 +180,7 @@ describe("manifests", () => {
       "./commands/prism-review.md",
       "./commands/prism-check.md",
       "./commands/prism-graph.md",
+      "./commands/prism-setup.md",
     ]);
   });
 

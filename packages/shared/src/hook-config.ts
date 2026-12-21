@@ -44,10 +44,10 @@ export type HookGroup = {
 };
 
 /** The release whose plan is CLAUDE_HOOK_PLAN. */
-export const CLAUDE_HOOKS_VERSION = "2.0.0";
+export const CLAUDE_HOOKS_VERSION = "2.1.0";
 
-/** What this release registers with Claude Code. */
-export const CLAUDE_HOOK_PLAN: readonly HookGroup[] = [
+/** The plan before the PreCompact handoff (M-104); earlier plans derive from it. */
+const BEFORE_HANDOFF: readonly HookGroup[] = [
   { on: "SessionStart", steps: [{ event: "session", timeout: 5 }] },
   { on: "UserPromptSubmit", steps: [{ event: "prompt", timeout: 8 }] },
   {
@@ -74,6 +74,13 @@ export const CLAUDE_HOOK_PLAN: readonly HookGroup[] = [
   },
 ];
 
+/** What this release registers with Claude Code. */
+export const CLAUDE_HOOK_PLAN: readonly HookGroup[] = [
+  ...BEFORE_HANDOFF,
+  // Before the host compacts the conversation: write the handoff note (M-104).
+  { on: "PreCompact", steps: [{ event: "handoff", timeout: 10 }] },
+];
+
 /**
  * Plans earlier releases wrote, by the version that wrote them. Only a config
  * that matches one of these exactly is rewritten without asking. Add the old
@@ -83,13 +90,13 @@ export const EARLIER_CLAUDE_HOOK_PLANS: Readonly<
   Record<string, readonly HookGroup[]>
 > = {
   // 2.0.0 before the session-end verdict: one Stop hook.
-  "2.0.0-pre": CLAUDE_HOOK_PLAN.map((group) =>
+  "2.0.0-pre": BEFORE_HANDOFF.map((group) =>
     group.on === "Stop"
       ? { on: "Stop", steps: [{ event: "stop", timeout: 120 }] }
       : group,
   ),
   // 2.0.3 let the foreground stop run for 120 s.
-  "2.0.3": CLAUDE_HOOK_PLAN.map((group) =>
+  "2.0.3": BEFORE_HANDOFF.map((group) =>
     group.on === "Stop"
       ? {
           on: "Stop",
@@ -100,6 +107,8 @@ export const EARLIER_CLAUDE_HOOK_PLANS: Readonly<
         }
       : group,
   ),
+  // 2.0.3 with the 8 s stop, before the PreCompact handoff.
+  "2.0.3-before-handoff": BEFORE_HANDOFF,
 };
 
 /** A short, path-free fingerprint of a plan. */
@@ -190,6 +199,42 @@ export function mergeClaudeHooks(
     merged[on] = [...(merged[on] ?? []), ...entries];
   }
   return merged;
+}
+
+/**
+ * The settings `hooks` with each of `extra` added once (`prism setup apply`).
+ * Every existing hook stays, Prism's and the user's; a hook already there with
+ * the same event, matcher and command is not added again.
+ */
+export function addClaudeHooks(
+  hooks: unknown,
+  extra: readonly {
+    readonly event: string;
+    readonly command: string;
+    readonly matcher?: string | undefined;
+  }[],
+): Record<string, HookEntry[]> {
+  const out: Record<string, HookEntry[]> =
+    hooks && typeof hooks === "object" && !Array.isArray(hooks)
+      ? { ...(hooks as Record<string, HookEntry[]>) }
+      : {};
+  for (const hook of extra) {
+    const entries = Array.isArray(out[hook.event]) ? out[hook.event]! : [];
+    const present = entries.some(
+      (entry) =>
+        (entry?.matcher ?? undefined) === hook.matcher &&
+        (entry?.hooks ?? []).some((h) => h?.command === hook.command),
+    );
+    if (present) continue;
+    out[hook.event] = [
+      ...entries,
+      {
+        ...(hook.matcher ? { matcher: hook.matcher } : {}),
+        hooks: [{ type: "command", command: hook.command }],
+      },
+    ];
+  }
+  return out;
 }
 
 const KNOWN_KEYS = new Set(["type", "command", "timeout", "asyncRewake"]);

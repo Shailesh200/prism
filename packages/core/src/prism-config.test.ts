@@ -41,7 +41,7 @@ describe("prism config load (M-057 P-B6)", () => {
     if (result.ok) expect(result.value).toEqual({});
   });
 
-  it("loads excludeGlobs from .prism/config.json into the index path", async () => {
+  it("loads excludeGlobs from the repository config into the index path", async () => {
     const root = await tempRoot();
     await mkdir(join(root, ".prism"), { recursive: true });
     await writeFile(

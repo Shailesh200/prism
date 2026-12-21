@@ -4,6 +4,7 @@
  */
 
 import { access } from "node:fs/promises";
+import { setupStatus } from "@repo-prism/core";
 import { ok } from "@repo-prism/shared";
 import { workspaceCacheDir } from "@repo-prism/shared/prism-home";
 import { z } from "zod";
@@ -78,10 +79,11 @@ export const workspaceStatus = defineTool({
   name: "workspace_status",
   title: "Workspace status",
   description:
-    "Compact workspace readiness: path, whether an index is loaded, indexedAt, freshness, git availability, whether a Prism cache directory exists, and dependency-graph node/edge counts. Call this when a previous tool failed or to confirm the session is ready before a review.",
+    "Compact workspace readiness: path, whether an index is loaded, indexedAt, freshness, git availability, whether a Prism cache directory exists, dependency-graph node/edge counts, and whether the repo's prism.setup.json is applied. Call this when a previous tool failed or to confirm the session is ready before a review.",
   inputSchema: {},
-  async call({ workspace, workspaceRoot }) {
+  async call({ workspace, workspaceRoot, env }) {
     const status = workspace.status();
+    const setup = await setupStatus(workspaceRoot, env ? { env } : {});
     const freshness = workspace.getIndexFreshness();
     const gitProbe = workspace.getChangedPaths();
     const dep = workspace.getDependencyGraph({ packageAggregation: true });
@@ -105,6 +107,22 @@ export const workspaceStatus = defineTool({
       edgeCount: dep.ok ? dep.value.edges.length : null,
       coreVersion: status.coreVersion,
       apiLevel: status.apiLevel,
+      // Read-only: applying runs `prism setup apply`, which asks before it runs code.
+      ...(setup.present
+        ? {
+            setup: {
+              valid: setup.valid,
+              applied: setup.applied,
+              drift: setup.drift,
+              ...(setup.problems.length > 0
+                ? { problems: setup.problems }
+                : {}),
+              ...(setup.trust?.needed
+                ? { executableApproved: setup.trust.approved }
+                : {}),
+            },
+          }
+        : {}),
     });
   },
 });

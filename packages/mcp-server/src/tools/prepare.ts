@@ -11,6 +11,7 @@ import {
 import { defineTool } from "../tool-registry.js";
 import { dedupePrepareChange } from "@repo-prism/shared/session-dedupe";
 import { promptLens } from "../safety/prompt-context.js";
+import { otherSessions } from "../safety/claims.js";
 
 /** Set by `prism install` for hosts whose prompt hook already shows the line and lens. */
 export const PROMPT_HOOK_ENV = "PRISM_PROMPT_HOOK";
@@ -81,6 +82,17 @@ export const prepareChange = defineTool({
   // gives Claude: the user's line, the lens once per session (again when the
   // scope widens) and the plan cue, from the same builder. Then the receipt ask.
   async present(value, args, { workspaceRoot, env, tools }) {
+    // Parallel agents: claim the pack's files, hear who else holds them.
+    const others = await otherSessions(
+      workspaceRoot,
+      args.sessionId ?? SERVER_SESSION,
+      {
+        files: ((value as PrepareChange).pack?.files ?? []).map((f) => f.path),
+      },
+      "files",
+      env,
+    ).catch(() => []);
+    if (others.length > 0) value = { ...(value as object), otherSessions: others };
     if (env[PROMPT_HOOK_ENV] === "1") return value;
     const lens = await promptLens(
       workspaceRoot,

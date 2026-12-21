@@ -6,7 +6,8 @@
  *   lite  session rules and the stop receipt only
  *   off   hooks say nothing; MCP tools still answer when called
  *
- * Writes `~/.prism/config.json`, or the repository's `.prism/config.json`
+ * Writes `~/.prism/config.json`, or the repository config
+ * (`~/.prism/workspaces/<key>/config.json`)
  * with `--repo` (that one wins). No level: show the strength in effect.
  */
 

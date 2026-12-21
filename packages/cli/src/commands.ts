@@ -11,6 +11,8 @@ import { dataCommand } from "./commands/data-prune.js";
 import { graphCommand } from "./commands/graph.js";
 import { habitCommand } from "./commands/habit.js";
 import { strengthCommand } from "./commands/strength.js";
+import { setupCommand } from "./commands/setup.js";
+import { handoffCommand } from "./commands/handoff.js";
 import { lensCommand } from "./commands/lens.js";
 import {
   installCommand,
@@ -171,7 +173,7 @@ export const COMMANDS: readonly CommandSpec[] = [
     options: [
       {
         flags: "--repo",
-        description: "Set it for this repository only (.prism/config.json)",
+        description: "Set it for this repository only (~/.prism/workspaces/<key>/config.json)",
       },
     ],
     examples: [
@@ -583,6 +585,57 @@ export const COMMANDS: readonly CommandSpec[] = [
       'prism lens add perf --role "Checks hot paths" --focus "No new N+1" --checklist "No query in a loop" --trigger "slow query"',
       'prism lens override dev --check reuse_missed --path src/utils/formatDueDate.ts --note "intentionally differs"',
     ],
+  },
+  {
+    name: "setup",
+    group: "Memory",
+    summary:
+      "Share your Prism setup through the repository: export or apply prism.setup.json",
+    handler: setupCommand,
+    arguments: [
+      {
+        syntax: "[action]",
+        description: "status (default), export, or apply",
+      },
+    ],
+    options: [
+      {
+        flags: "--out <path>",
+        description: "export: write the file here instead of the repository root",
+      },
+      {
+        flags: "--dry-run",
+        description: "apply: show what would change, write nothing",
+      },
+      {
+        flags: "--host <host>",
+        description: "apply: only this host (claude, cursor, codex, opencode)",
+      },
+    ],
+    examples: [
+      "prism setup export",
+      "prism setup apply --dry-run",
+      "prism setup apply --yes",
+      "prism setup status",
+    ],
+  },
+  {
+    name: "handoff",
+    group: "Memory",
+    summary:
+      "Write this session's handoff note: changed files, verdict, decisions, next steps",
+    handler: handoffCommand,
+    options: [
+      {
+        flags: "--session <id>",
+        description: "The session to write it for (default: the last one)",
+      },
+      {
+        flags: "--out <path>",
+        description: "Write it here, e.g. for a teammate (default: ~/.prism)",
+      },
+    ],
+    examples: ["prism handoff", "prism handoff --out ./handoff.md"],
   },
   {
     name: "habit",

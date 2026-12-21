@@ -11,12 +11,9 @@ import {
   mkdirSync,
   readdirSync,
   readFileSync,
-  renameSync,
   rmdirSync,
   rmSync,
-  writeFileSync,
 } from "node:fs";
-import { createHash } from "node:crypto";
 import { homedir } from "node:os";
 import { dirname, join } from "node:path";
 import {
@@ -24,25 +21,33 @@ import {
   PRISM_HOOK_FILE,
   stripPrismHooks,
 } from "@repo-prism/shared/hook-config";
+import {
+  atomicWrite,
+  blockMarkers,
+  deleteJsonKey,
+  readJsonObject,
+  removeBlock,
+  setJsonKey,
+  writeBlock,
+  writeOrDropJson,
+} from "@repo-prism/shared/host-files";
+import { HOST_MARKERS, SETUP_HOSTS } from "@repo-prism/shared/setup";
 
-export const INSTALL_HOSTS = ["claude", "cursor", "codex", "opencode"] as const;
+export {
+  atomicWrite,
+  blockHash,
+  deleteJsonKey,
+  readBlock,
+  removeBlock,
+  setJsonKey,
+  writeBlock,
+} from "@repo-prism/shared/host-files";
+
+export const INSTALL_HOSTS = SETUP_HOSTS;
 export type InstallHost = (typeof INSTALL_HOSTS)[number];
 export type InstallScope = "user" | "project";
 
-/** Where each host keeps its user config. Present means the host is installed (plan P19). */
-const HOST_MARKERS: Record<InstallHost, readonly string[]> = {
-  claude: [".claude", ".claude.json"],
-  cursor: [".cursor"],
-  codex: [".codex"],
-  opencode: [join(".config", "opencode")],
-};
-
-/** The coding agents set up on this machine, in INSTALL_HOSTS order. */
-export function detectHosts(home: string): InstallHost[] {
-  return INSTALL_HOSTS.filter((host) =>
-    HOST_MARKERS[host].some((marker) => existsSync(join(home, marker))),
-  );
-}
+export { detectHosts } from "@repo-prism/shared/setup";
 
 export type InstallFile =
   | {
@@ -83,131 +88,7 @@ export const RULE_TEXT = [
   "Before you say a coding task is done, call the Prism `receipt` tool and report its verdict in one line.",
 ].join("\n");
 
-const MD_BEGIN =
-  "<!-- prism:begin (managed by `prism install`; edit outside this block) -->";
-const MD_END = "<!-- prism:end -->";
-const TOML_BEGIN = "# prism:begin (managed by `prism install`)";
-const TOML_END = "# prism:end";
-
-/** Writes only when the content differs, so a second install touches nothing. */
-export function atomicWrite(path: string, text: string): void {
-  if (existsSync(path) && readFileSync(path, "utf8") === text) return;
-  mkdirSync(dirname(path), { recursive: true });
-  const tmp = `${path}.prism-${process.pid}.tmp`;
-  writeFileSync(tmp, text);
-  renameSync(tmp, path);
-}
-
-function readJsonObject(path: string): Record<string, unknown> {
-  if (!existsSync(path)) return {};
-  const text = readFileSync(path, "utf8");
-  if (text.trim() === "") return {};
-  const raw = JSON.parse(text) as unknown;
-  if (!raw || typeof raw !== "object" || Array.isArray(raw))
-    throw new Error(`${path} is not a JSON object`);
-  return raw as Record<string, unknown>;
-}
-
-export function setJsonKey(
-  path: string,
-  key: readonly string[],
-  value: unknown,
-): void {
-  const root = readJsonObject(path);
-  let cursor: Record<string, unknown> = root;
-  for (const part of key.slice(0, -1)) {
-    const next = cursor[part];
-    if (!next || typeof next !== "object" || Array.isArray(next))
-      cursor[part] = {};
-    cursor = cursor[part] as Record<string, unknown>;
-  }
-  const last = key[key.length - 1] as string;
-  // Same value already there: leave the user's file (and its formatting) alone.
-  if (JSON.stringify(cursor[last]) === JSON.stringify(value)) return;
-  cursor[last] = value;
-  atomicWrite(path, `${JSON.stringify(root, null, 2)}\n`);
-}
-
-/** Writes the object back; deletes the file when nothing is left in it. */
-function writeOrDropJson(path: string, root: Record<string, unknown>): void {
-  if (Object.keys(root).length === 0) rmSync(path, { force: true });
-  else atomicWrite(path, `${JSON.stringify(root, null, 2)}\n`);
-}
-
-export function deleteJsonKey(path: string, key: readonly string[]): boolean {
-  if (!existsSync(path)) return false;
-  const root = readJsonObject(path);
-  const chain: Record<string, unknown>[] = [root];
-  for (const part of key.slice(0, -1)) {
-    const next: unknown = chain[chain.length - 1]?.[part];
-    if (!next || typeof next !== "object") return false;
-    chain.push(next as Record<string, unknown>);
-  }
-  const last = key[key.length - 1] as string;
-  const parent = chain[chain.length - 1]!;
-  if (!(last in parent)) return false;
-  delete parent[last];
-  // Drop the parents the key left empty (`mcpServers: {}`), deepest first.
-  for (let i = chain.length - 1; i > 0; i -= 1) {
-    if (Object.keys(chain[i]!).length > 0) break;
-    delete chain[i - 1]![key[i - 1] as string];
-  }
-  writeOrDropJson(path, root);
-  return true;
-}
-
-function markers(kind: "md" | "toml"): [string, string] {
-  return kind === "md" ? [MD_BEGIN, MD_END] : [TOML_BEGIN, TOML_END];
-}
-
-export function blockHash(body: string): string {
-  return createHash("sha256").update(body.trim()).digest("hex").slice(0, 12);
-}
-
-/** Text between the markers, or undefined when the block is absent. */
-export function readBlock(
-  path: string,
-  kind: "md" | "toml",
-): string | undefined {
-  if (!existsSync(path)) return undefined;
-  const [begin, end] = markers(kind);
-  const text = readFileSync(path, "utf8");
-  const start = text.indexOf(begin);
-  const stop = text.indexOf(end);
-  if (start < 0 || stop < start) return undefined;
-  return text.slice(start + begin.length, stop).trim();
-}
-
-export function writeBlock(
-  path: string,
-  kind: "md" | "toml",
-  body: string,
-): void {
-  const [begin, end] = markers(kind);
-  const block = `${begin}\n${body.trim()}\n${end}`;
-  const text = existsSync(path) ? readFileSync(path, "utf8") : "";
-  const start = text.indexOf(begin);
-  const stop = text.indexOf(end);
-  const next =
-    start >= 0 && stop > start
-      ? `${text.slice(0, start)}${block}${text.slice(stop + end.length)}`
-      : `${text}${text === "" || text.endsWith("\n\n") ? "" : text.endsWith("\n") ? "\n" : "\n\n"}${block}\n`;
-  atomicWrite(path, next);
-}
-
-/** Removes the block; deletes the file when nothing else is left. */
-export function removeBlock(path: string, kind: "md" | "toml"): boolean {
-  if (!existsSync(path)) return false;
-  const [begin, end] = markers(kind);
-  const text = readFileSync(path, "utf8");
-  const start = text.indexOf(begin);
-  const stop = text.indexOf(end);
-  if (start < 0 || stop < start) return false;
-  const rest = `${text.slice(0, start).replace(/\n+$/, "\n")}${text.slice(stop + end.length).replace(/^\n+/, "")}`;
-  if (rest.trim() === "") rmSync(path, { force: true });
-  else atomicWrite(path, rest);
-  return true;
-}
+const [MD_BEGIN, MD_END] = blockMarkers("md");
 
 const PRISM_HOOK = PRISM_HOOK_FILE;
 

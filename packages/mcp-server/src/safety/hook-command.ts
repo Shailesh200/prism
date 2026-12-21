@@ -7,6 +7,7 @@
  * Nothing else may write stdout.
  */
 
+import { handoffQuietly } from "./handoff.js";
 import { appendFileSync, mkdirSync, readFileSync } from "node:fs";
 import { join, resolve } from "node:path";
 import { Prism } from "@repo-prism/core";
@@ -216,6 +217,7 @@ export async function stopHook(
   // The receipt service attached the session value line (plan P13).
   const text = renderReceipt(receipt);
   appendReceiptHistory(root, receipt, text, env);
+  await handoffQuietly(root, sessionId, env);
   recordEvent(
     {
       event: "hook.stop",
@@ -326,6 +328,17 @@ export async function runMcpHook(argv: readonly string[]): Promise<void> {
       // The hook's budget includes this process's own start-up.
       `${JSON.stringify(await autoPrepare(readStdinJson(), { startedAt: Math.round(Date.now() - performance.now()) }))}\n`,
     );
+    return;
+  }
+  if (event === "handoff") {
+    // PreCompact without a daemon: write the note in this process.
+    const input = readStdinJson();
+    const id =
+      typeof input.session_id === "string" && input.session_id
+        ? input.session_id
+        : undefined;
+    await handoffQuietly(resolve(process.cwd()), id);
+    process.stdout.write("{}\n");
     return;
   }
   if (event !== "stop") {

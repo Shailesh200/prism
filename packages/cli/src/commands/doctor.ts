@@ -9,7 +9,11 @@
 import { existsSync } from "node:fs";
 import { execFileSync } from "node:child_process";
 import { join } from "node:path";
-import { PRISM_API_LEVEL, PRISM_CORE_VERSION } from "@repo-prism/core";
+import {
+  PRISM_API_LEVEL,
+  PRISM_CORE_VERSION,
+  setupStatus,
+} from "@repo-prism/core";
 import { err, ok, prismError, PrismErrorCode } from "@repo-prism/shared";
 import { workspaceCacheDir } from "@repo-prism/shared/prism-home";
 import { readInstallRecord } from "@repo-prism/shared/prism-bin";
@@ -60,6 +64,38 @@ export async function habitsChecks(
       label: "Habits",
       status: "ok",
       detail: `${count} habit${count === 1 ? "" : "s"} in ${habitsDir(env)}`,
+    },
+  ];
+}
+
+/** `prism.setup.json` (M-104): drift between the file and what is applied here. */
+export async function setupChecks(
+  root: string,
+  env: NodeJS.ProcessEnv = process.env,
+): Promise<Check[]> {
+  const status = await setupStatus(root, { env });
+  if (!status.present) return [];
+  if (!status.valid)
+    return [
+      {
+        label: "Setup",
+        status: "fail",
+        detail: `prism.setup.json is refused: ${status.problems.map((p) => `${p.field}: ${p.reason}`).join("; ")}`,
+      },
+    ];
+  const drift = status.drift.length > 0;
+  const untrusted = status.trust?.needed === true && !status.trust.approved;
+  return [
+    {
+      label: "Setup",
+      status: status.applied && !drift && !untrusted ? "ok" : "warn",
+      detail: !status.applied
+        ? "prism.setup.json is not applied in this checkout: run `prism setup apply`"
+        : drift
+          ? `prism.setup.json differs from ${status.drift.join(", ")}: run \`prism setup apply --dry-run\``
+          : untrusted
+            ? "its MCP servers and hooks are not approved: run `prism setup apply`"
+            : "prism.setup.json applied",
     },
   ];
 }
@@ -192,6 +228,7 @@ export const doctorCommand: CommandHandler = async (context) => {
       : { label: "Strength", status: "fail", detail: strength.error.message },
   );
   checks.push(...(await habitsChecks()));
+  checks.push(...(await setupChecks(context.workspace.path)));
 
   if (context.args.positionals[0] === "skills") {
     const skills = checkSkills(context.workspace.path);

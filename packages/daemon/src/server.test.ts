@@ -25,6 +25,7 @@ import {
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import {
   callDaemonRoute,
+  claimFiles,
   callDaemonTool,
   compareBuildIds,
   compareVersions,
@@ -409,6 +410,30 @@ describe("prism daemon (M-095)", () => {
       kind: "ok",
       value: { root: repo, at: "session" },
     });
+  });
+});
+
+describe("claims route (M-104 parallel agents)", () => {
+  it("records a session's files and names another live session on the same file", async () => {
+    await start();
+    const first = await claimFiles({
+      root: repo,
+      sessionId: "host-a",
+      files: ["src/a.ts"],
+      env,
+    });
+    expect(first).toEqual({ kind: "ok", value: { conflicts: [] } });
+    const second = await claimFiles({
+      root: repo,
+      sessionId: "host-b",
+      files: ["src/a.ts", "src/b.ts"],
+      env,
+    });
+    expect(second.kind).toBe("ok");
+    if (second.kind !== "ok") return;
+    expect(
+      second.value.conflicts.map((c) => [c.file, c.sessionId, c.worktree]),
+    ).toEqual([["src/a.ts", "host-a", repo]]);
   });
 });
 

@@ -72,6 +72,14 @@
     "./feedback-store": {
       "types": "./dist/feedback-store.d.ts",
       "import": "./dist/feedback-store.js"
+    },
+    "./host-files": {
+      "types": "./dist/host-files.d.ts",
+      "import": "./dist/host-files.js"
+    },
+    "./setup": {
+      "types": "./dist/setup.d.ts",
+      "import": "./dist/setup.js"
     }
   },
   "files": [
