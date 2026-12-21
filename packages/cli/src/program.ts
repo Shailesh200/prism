@@ -30,16 +30,11 @@ import {
   type GlobalOptions,
   type RunOptions,
 } from "./runtime.js";
+import { INSTALL_HOSTS } from "./install/hosts.js";
 
 export const CLI_NAME = "prism";
 
-const INSTALL_CLIENTS = new Set([
-  "claude",
-  "cursor",
-  "codex",
-  "opencode",
-  "all",
-]);
+const INSTALL_CLIENTS = new Set<string>([...INSTALL_HOSTS, "all"]);
 
 function reportCommand(
   env: NodeJS.ProcessEnv,

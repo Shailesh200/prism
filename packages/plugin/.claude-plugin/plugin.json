@@ -1,0 +1,20 @@
+{
+  "name": "prism",
+  "description": "Local software intelligence that catches what your coding agent missed. Composed with the connectors your editor already has.",
+  "author": {
+    "name": "Prism",
+    "url": "https://www.prismhq.in"
+  },
+  "homepage": "https://www.prismhq.in",
+  "repository": "https://github.com/Shailesh200/prism",
+  "license": "MIT",
+  "keywords": [
+    "prism",
+    "code-intelligence",
+    "impact-analysis",
+    "blast-radius",
+    "dependency-graph",
+    "code-review",
+    "mcp"
+  ]
+}

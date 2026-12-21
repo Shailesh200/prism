@@ -33,6 +33,7 @@ If code and plan disagree, **stop and reconcile the plan** before continuing.
 - Prefer smaller milestones; do not expand scope without owner approval.
 - New architectural choices require an ADR in `plans/adr/`.
 - Privacy default: no network calls for core analysis.
+- Agent hosts: `prism install` writers live in `packages/cli/src/install/hosts.ts` (`INSTALL_HOSTS`). Each writer cites the host doc its config path was checked against; a new host gets a writer, an entry in `hosts-matrix.test.ts`, `docs/start/install.mdx` and `apps/website/lib/agents.ts`. Hosts with no MCP file are docs-only (`prism install agents-md`).
 
 ## Branch convention
 

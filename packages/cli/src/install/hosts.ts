@@ -20,12 +20,39 @@ import { createHash } from "node:crypto";
 import { homedir } from "node:os";
 import { dirname, join } from "node:path";
 import {
+  CLAUDE_HOOK_PLAN,
+  claudeHookEntries,
   mergeClaudeHooks,
   PRISM_HOOK_FILE,
   stripPrismHooks,
 } from "@repo-prism/shared/hook-config";
+import { deleteJsoncKey, setJsoncKey } from "./jsonc.js";
 
-export const INSTALL_HOSTS = ["claude", "cursor", "codex", "opencode"] as const;
+/**
+ * Every host `prism install` writes for (M-107). The config path each writer
+ * uses was checked against the host's own docs; the URL is beside the writer
+ * and in plans/milestones/M-107_harnesses.md.
+ */
+export const INSTALL_HOSTS = [
+  "claude",
+  "cursor",
+  "codex",
+  "opencode",
+  "gemini",
+  "qwen",
+  "windsurf",
+  "kiro",
+  "copilot",
+  "vscode",
+  "cline",
+  "amp",
+  "droid",
+  "zed",
+  "kilo",
+  "goose",
+  // Tier 3 (docs only): the rule block in the repo's AGENTS.md, no MCP entry.
+  "agents-md",
+] as const;
 export type InstallHost = (typeof INSTALL_HOSTS)[number];
 export type InstallScope = "user" | "project";
 
@@ -35,6 +62,20 @@ const HOST_MARKERS: Record<InstallHost, readonly string[]> = {
   cursor: [".cursor"],
   codex: [".codex"],
   opencode: [join(".config", "opencode")],
+  gemini: [".gemini"],
+  qwen: [".qwen"],
+  windsurf: [join(".codeium", "windsurf"), join(".config", "devin"), ".devin"],
+  kiro: [".kiro"],
+  copilot: [".copilot"],
+  vscode: [".vscode"],
+  cline: [".cline"],
+  amp: [join(".config", "amp")],
+  droid: [".factory"],
+  zed: [join(".config", "zed")],
+  kilo: [join(".config", "kilo")],
+  goose: [join(".config", "goose")],
+  // Never detected: `prism install agents-md` is asked for by name.
+  "agents-md": [],
 };
 
 /** The coding agents set up on this machine, in INSTALL_HOSTS order. */
@@ -46,15 +87,17 @@ export function detectHosts(home: string): InstallHost[] {
 
 export type InstallFile =
   | {
-      readonly kind: "json-key";
+      readonly kind: "json-key" | "jsonc-key";
       readonly path: string;
       readonly key: readonly string[];
     }
   | { readonly kind: "claude-hooks"; readonly path: string }
+  /** A Cursor or Codex `hooks.json`: only Prism's entries are removed. */
+  | { readonly kind: "hooks-json"; readonly path: string }
   | {
       readonly kind: "block";
       readonly path: string;
-      readonly marker: "md" | "toml";
+      readonly marker: "md" | "toml" | "yaml";
     }
   | { readonly kind: "file"; readonly path: string };
 
@@ -77,7 +120,7 @@ export type HostResult = {
   readonly notes: string[];
 };
 
-/** The rule line Cursor and Codex rely on (§5.10). */
+/** The rule line every host without Claude Code's stop hook relies on (§5.10). */
 export const RULE_TEXT = [
   "Before editing, call `prepare_change` with the task.",
   "Before you say a coding task is done, call the Prism `receipt` tool and report its verdict in one line.",
@@ -351,19 +394,107 @@ function claude(target: InstallTarget): HostResult {
   };
 }
 
+/** `<home or root>/<rel>`, by scope. */
+function scoped(target: InstallTarget, user: string, project: string): string {
+  return target.scope === "user"
+    ? join(target.home, user)
+    : join(target.root, project);
+}
+
+const PRISM_HOOK_PATH = (target: Pick<InstallTarget, "pack">) =>
+  join(target.pack, "hooks", PRISM_HOOK);
+
+/** A hook entry, flat (Cursor) or grouped (Codex), that runs Prism's hook. */
+function isPrismEntry(entry: unknown): boolean {
+  const command = (entry as { command?: unknown } | null)?.command;
+  return typeof command === "string" && command.includes(PRISM_HOOK);
+}
+
+/** The `hooks` object of a hooks.json with every Prism entry taken out. */
+function withoutPrismEntries(hooks: unknown): Record<string, unknown[]> {
+  const out: Record<string, unknown[]> = {};
+  if (!hooks || typeof hooks !== "object") return out;
+  for (const [event, entries] of Object.entries(hooks)) {
+    if (!Array.isArray(entries)) continue;
+    const kept = entries.flatMap((entry: unknown) => {
+      const inner = (entry as { hooks?: unknown } | null)?.hooks;
+      if (!Array.isArray(inner)) return isPrismEntry(entry) ? [] : [entry];
+      const rest = inner.filter((hook) => !isPrismEntry(hook));
+      return rest.length > 0 ? [{ ...(entry as object), hooks: rest }] : [];
+    });
+    if (kept.length > 0) out[event] = kept;
+  }
+  return out;
+}
+
+/** Writes `hooks` (Prism's entries after the user's) into a hooks.json. */
+function writeHooksJson(
+  path: string,
+  ours: Record<string, unknown[]>,
+  extra: Record<string, unknown> = {},
+): InstallFile {
+  const config = { ...extra, ...readJsonObject(path) };
+  const hooks = withoutPrismEntries(config.hooks);
+  for (const [event, entries] of Object.entries(ours))
+    hooks[event] = [...(hooks[event] ?? []), ...entries];
+  config.hooks = hooks;
+  atomicWrite(path, `${JSON.stringify(config, null, 2)}\n`);
+  return { kind: "hooks-json", path };
+}
+
+/** Takes Prism's entries out of a hooks.json; deletes a file left empty. */
+export function removeHooksJson(path: string): boolean {
+  if (!existsSync(path)) return false;
+  const config = readJsonObject(path);
+  const hooks = withoutPrismEntries(config.hooks);
+  if (JSON.stringify(hooks) === JSON.stringify(config.hooks ?? {}))
+    return false;
+  if (Object.keys(hooks).length > 0) config.hooks = hooks;
+  else delete config.hooks;
+  if (Object.keys(config).every((key) => key === "version"))
+    rmSync(path, { force: true });
+  else atomicWrite(path, `${JSON.stringify(config, null, 2)}\n`);
+  return true;
+}
+
+/**
+ * Cursor: MCP (`mcp.json`), skills (`.agents/skills`), a `sessionStart` hook
+ * (`hooks.json`, docs.grok.com/build/agents-window/hooks, which cursor.com/docs
+ * redirects to) and, per repo, the always-on rule. User rules live only in
+ * Cursor's settings UI, so the rule stays per repo.
+ */
 function cursor(target: InstallTarget): HostResult {
-  const mcpPath =
-    target.scope === "user"
-      ? join(target.home, ".cursor", "mcp.json")
-      : join(target.root, ".cursor", "mcp.json");
+  const mcpPath = scoped(
+    target,
+    join(".cursor", "mcp.json"),
+    join(".cursor", "mcp.json"),
+  );
   setJsonKey(mcpPath, ["mcpServers", "prism"], mcpEntry(target));
   const files: InstallFile[] = [
     { kind: "json-key", path: mcpPath, key: ["mcpServers", "prism"] },
+    writeHooksJson(
+      scoped(
+        target,
+        join(".cursor", "hooks.json"),
+        join(".cursor", "hooks.json"),
+      ),
+      {
+        sessionStart: [
+          {
+            command: `${quote(target.node)} ${quote(PRISM_HOOK_PATH(target))} session cursor`,
+            timeout: 5,
+          },
+        ],
+      },
+      { version: 1 },
+    ),
+    ...copySkills(
+      target,
+      scoped(target, join(".agents", "skills"), join(".agents", "skills")),
+    ),
     ...copyCommands(
       target,
-      target.scope === "user"
-        ? join(target.home, ".cursor", "commands")
-        : join(target.root, ".cursor", "commands"),
+      scoped(target, join(".cursor", "commands"), join(".cursor", "commands")),
       true,
     ),
   ];
@@ -374,7 +505,7 @@ function cursor(target: InstallTarget): HostResult {
     files.push({ kind: "file", path: rule });
   } else {
     notes.push(
-      "Cursor: the Prism MCP server is on for every repo. The prepare/receipt rule is per repo: run `prism install cursor --project` in each repo that should have it.",
+      "Cursor: the Prism MCP server, session hook and skill are on for every repo. The prepare/receipt rule is per repo: run `prism install cursor --project` in each repo that should have it.",
     );
   }
   return { files, notes };
@@ -384,8 +515,30 @@ export function cursorRule(): string {
   return `---\ndescription: Prism prepare and receipt\nalwaysApply: true\n---\n${MD_BEGIN}\n${RULE_TEXT}\n${MD_END}\n`;
 }
 
+/** Codex runs Claude-shaped hooks, but has no background (asyncRewake) step. */
+function codexHookEntries(target: InstallTarget) {
+  const plan = CLAUDE_HOOK_PLAN.map((group) => ({
+    ...group,
+    steps: group.steps.filter((step) => !step.asyncRewake),
+  }));
+  return claudeHookEntries(
+    `${quote(target.node)} ${quote(PRISM_HOOK_PATH(target))}`,
+    plan,
+  );
+}
+
+/**
+ * Codex (learn.chatgpt.com/docs/extend/mcp, /docs/hooks, /docs/build-skills):
+ * `[mcp_servers.prism]` in `config.toml`, Claude-shaped `hooks.json`, skills in
+ * `.agents/skills`, rules in AGENTS.md. Project `.codex/` loads only in
+ * trusted projects, and hooks run once trusted in `/hooks`.
+ */
 function codex(target: InstallTarget): HostResult {
-  const config = join(target.home, ".codex", "config.toml");
+  const config = scoped(
+    target,
+    join(".codex", "config.toml"),
+    join(".codex", "config.toml"),
+  );
   const toml = [
     "[mcp_servers.prism]",
     `command = ${JSON.stringify(target.node)}`,
@@ -396,17 +549,28 @@ function codex(target: InstallTarget): HostResult {
     `PRISM_MCP_BIN = ${JSON.stringify(target.bin)}`,
   ].join("\n");
   writeBlock(config, "toml", toml);
-  const agents =
-    target.scope === "user"
-      ? join(target.home, ".codex", "AGENTS.md")
-      : join(target.root, "AGENTS.md");
+  const agents = scoped(target, join(".codex", "AGENTS.md"), "AGENTS.md");
   writeBlock(agents, "md", RULE_TEXT);
   return {
     files: [
       { kind: "block", path: config, marker: "toml" },
       { kind: "block", path: agents, marker: "md" },
+      writeHooksJson(
+        scoped(
+          target,
+          join(".codex", "hooks.json"),
+          join(".codex", "hooks.json"),
+        ),
+        codexHookEntries(target),
+      ),
+      ...copySkills(
+        target,
+        scoped(target, join(".agents", "skills"), join(".agents", "skills")),
+      ),
     ],
-    notes: [],
+    notes: [
+      `Codex: open \`/hooks\` once and trust Prism's hooks${target.scope === "project" ? "; project .codex/ loads only in a trusted project" : ""}.`,
+    ],
   };
 }
 
@@ -499,6 +663,442 @@ function opencode(target: InstallTarget): HostResult {
   };
 }
 
+/** Sets an MCP entry in a JSON (or JSONC) file and records it. */
+function mcpKey(
+  path: string,
+  key: readonly string[],
+  value: unknown,
+  jsonc = false,
+): InstallFile {
+  if (jsonc) setJsoncKey(path, key, value, atomicWrite);
+  else setJsonKey(path, key, value);
+  return { kind: jsonc ? "jsonc-key" : "json-key", path, key: [...key] };
+}
+
+/** The rule text as a managed block in a shared markdown file. */
+function ruleBlock(path: string): InstallFile {
+  writeBlock(path, "md", RULE_TEXT);
+  return { kind: "block", path, marker: "md" };
+}
+
+/** The rule text as a whole file Prism owns, with the host's frontmatter. */
+function ruleFile(path: string, frontmatter = ""): InstallFile {
+  const head = frontmatter ? `---\n${frontmatter}\n---\n` : "";
+  atomicWrite(path, `${head}${MD_BEGIN}\n${RULE_TEXT}\n${MD_END}\n`);
+  return { kind: "file", path };
+}
+
+/** `%APPDATA%\<windows>` on Windows, else `~/.config/<unix>`. */
+function appConfigDir(target: InstallTarget, unix: string, windows: string) {
+  return process.platform === "win32"
+    ? join(
+        process.env.APPDATA ?? join(target.home, "AppData", "Roaming"),
+        windows,
+      )
+    : join(target.home, ".config", unix);
+}
+
+/** The usual stdio entry plus a host's extra fields (`type`, `tools`). */
+function stdio(target: InstallTarget, extra: Record<string, unknown> = {}) {
+  return { ...extra, ...mcpEntry(target) };
+}
+
+const inRoot = (target: InstallTarget, ...parts: string[]) =>
+  join(target.root, ...parts);
+const inHome = (target: InstallTarget, ...parts: string[]) =>
+  join(target.home, ...parts);
+const isUser = (target: InstallTarget) => target.scope === "user";
+
+/** Gemini CLI (geminicli.com/docs/tools/mcp-server, /docs/cli/gemini-md). */
+function gemini(target: InstallTarget): HostResult {
+  return {
+    files: [
+      mcpKey(
+        isUser(target)
+          ? inHome(target, ".gemini", "settings.json")
+          : inRoot(target, ".gemini", "settings.json"),
+        ["mcpServers", "prism"],
+        stdio(target),
+      ),
+      ruleBlock(
+        isUser(target)
+          ? inHome(target, ".gemini", "GEMINI.md")
+          : inRoot(target, "GEMINI.md"),
+      ),
+    ],
+    notes: [],
+  };
+}
+
+/** Qwen Code (qwenlm.github.io/qwen-code-docs: features/mcp, configuration/settings). */
+function qwen(target: InstallTarget): HostResult {
+  return {
+    files: [
+      mcpKey(
+        isUser(target)
+          ? inHome(target, ".qwen", "settings.json")
+          : inRoot(target, ".qwen", "settings.json"),
+        ["mcpServers", "prism"],
+        stdio(target),
+      ),
+      ruleBlock(
+        isUser(target)
+          ? inHome(target, ".qwen", "QWEN.md")
+          : inRoot(target, "QWEN.md"),
+      ),
+    ],
+    notes: [],
+  };
+}
+
+/**
+ * Windsurf, now Devin Desktop (docs.windsurf.com redirects to
+ * docs.devin.ai/desktop/cascade/mcp and /memories; file format from
+ * docs.devin.ai/cli/extensibility/mcp/configuration).
+ */
+function windsurf(target: InstallTarget): HostResult {
+  return {
+    files: [
+      mcpKey(
+        isUser(target)
+          ? join(appConfigDir(target, "devin", "devin"), "mcp_config.json")
+          : inRoot(target, ".devin", "mcp_config.json"),
+        ["mcpServers", "prism"],
+        stdio(target),
+      ),
+      isUser(target)
+        ? ruleBlock(inHome(target, ".devin", "global_rules.md"))
+        : ruleFile(
+            inRoot(target, ".devin", "rules", "prism.md"),
+            "trigger: always_on",
+          ),
+    ],
+    notes: [],
+  };
+}
+
+/** Kiro (kiro.dev/docs/mcp/configuration, kiro.dev/docs/steering). */
+function kiro(target: InstallTarget): HostResult {
+  const base = isUser(target)
+    ? inHome(target, ".kiro")
+    : inRoot(target, ".kiro");
+  return {
+    files: [
+      mcpKey(
+        join(base, "settings", "mcp.json"),
+        ["mcpServers", "prism"],
+        stdio(target),
+      ),
+      ruleFile(join(base, "steering", "prism.md"), "inclusion: always"),
+    ],
+    notes: [],
+  };
+}
+
+/**
+ * GitHub Copilot CLI (docs.github.com/en/copilot/how-tos/copilot-cli/
+ * customize-copilot/add-mcp-servers and /add-custom-instructions). The
+ * project file is `.github/mcp.json`: `.mcp.json` is Claude Code's.
+ */
+function copilot(target: InstallTarget): HostResult {
+  return {
+    files: [
+      mcpKey(
+        isUser(target)
+          ? inHome(target, ".copilot", "mcp-config.json")
+          : inRoot(target, ".github", "mcp.json"),
+        ["mcpServers", "prism"],
+        stdio(target, { type: "local", tools: ["*"] }),
+      ),
+      ruleBlock(
+        isUser(target)
+          ? inHome(target, ".copilot", "copilot-instructions.md")
+          : inRoot(target, ".github", "copilot-instructions.md"),
+      ),
+    ],
+    notes: [],
+  };
+}
+
+/**
+ * Copilot in VS Code (code.visualstudio.com/docs/agents/reference/mcp-configuration):
+ * `.vscode/mcp.json` takes `servers`. The user profile's mcp.json has no
+ * documented path, so only the project install writes.
+ */
+function vscode(target: InstallTarget): HostResult {
+  if (isUser(target))
+    return {
+      files: [],
+      notes: [
+        "VS Code: Copilot reads MCP servers per workspace. Run `prism install vscode --project` in each repo.",
+      ],
+    };
+  return {
+    files: [
+      mcpKey(
+        inRoot(target, ".vscode", "mcp.json"),
+        ["servers", "prism"],
+        stdio(target, { type: "stdio" }),
+      ),
+      ruleBlock(inRoot(target, ".github", "copilot-instructions.md")),
+    ],
+    notes: [],
+  };
+}
+
+/**
+ * Cline (docs.cline.bot/mcp/configuring-mcp-servers, /customization/cline-rules).
+ * Only the CLI's MCP file has a documented path; Cline has no project MCP file.
+ */
+function cline(target: InstallTarget): HostResult {
+  if (!isUser(target))
+    return {
+      files: [ruleFile(inRoot(target, ".cline", "rules", "prism.md"))],
+      notes: [
+        "Cline has no per-project MCP file: run `prism install cline` once for the MCP server.",
+      ],
+    };
+  return {
+    files: [
+      mcpKey(
+        inHome(target, ".cline", "data", "settings", "cline_mcp_settings.json"),
+        ["mcpServers", "prism"],
+        stdio(target),
+      ),
+      ruleFile(inHome(target, ".cline", "rules", "prism.md")),
+    ],
+    notes: [
+      "Cline in VS Code: add the same server in the Cline panel (MCP Servers, Configure); this install wrote the Cline CLI's file.",
+    ],
+  };
+}
+
+/** Amp (ampcode.com/docs/customize/mcp, /docs/customize/agents-md). */
+function amp(target: InstallTarget): HostResult {
+  return {
+    files: [
+      mcpKey(
+        isUser(target)
+          ? inHome(target, ".config", "amp", "settings.json")
+          : inRoot(target, ".amp", "settings.json"),
+        ["amp.mcpServers", "prism"],
+        stdio(target),
+      ),
+      ruleBlock(
+        isUser(target)
+          ? inHome(target, ".config", "amp", "AGENTS.md")
+          : inRoot(target, "AGENTS.md"),
+      ),
+    ],
+    notes: isUser(target)
+      ? []
+      : [
+          "Amp: approve the workspace server once with `amp mcp approve prism`.",
+        ],
+  };
+}
+
+/** Factory Droid (docs.factory.com/cli/configuration/mcp, /agents-md). */
+function droid(target: InstallTarget): HostResult {
+  return {
+    files: [
+      mcpKey(
+        isUser(target)
+          ? inHome(target, ".factory", "mcp.json")
+          : inRoot(target, ".factory", "mcp.json"),
+        ["mcpServers", "prism"],
+        stdio(target, { type: "stdio" }),
+      ),
+      ruleBlock(
+        isUser(target)
+          ? inHome(target, ".factory", "AGENTS.md")
+          : inRoot(target, "AGENTS.md"),
+      ),
+    ],
+    notes: [],
+  };
+}
+
+/** Zed (zed.dev/docs/ai/mcp `context_servers`, zed.dev/docs/ai/instructions). Settings are JSONC. */
+function zed(target: InstallTarget): HostResult {
+  const user = appConfigDir(target, "zed", "Zed");
+  return {
+    files: [
+      mcpKey(
+        isUser(target)
+          ? join(user, "settings.json")
+          : inRoot(target, ".zed", "settings.json"),
+        ["context_servers", "prism"],
+        stdio(target),
+        true,
+      ),
+      ruleBlock(
+        isUser(target) ? join(user, "AGENTS.md") : inRoot(target, "AGENTS.md"),
+      ),
+    ],
+    notes: [],
+  };
+}
+
+/** The first of `names` in `dir` that exists, else the first. */
+function existing(dir: string, names: readonly string[]): string {
+  return join(
+    dir,
+    names.find((name) => existsSync(join(dir, name))) ?? names[0]!,
+  );
+}
+
+/**
+ * Kilo (kilo.ai/docs/automate/mcp/using-in-kilo-code, /docs/customize/agents-md):
+ * the opencode-style `mcp` entry in kilo.jsonc. Kilo documents no global
+ * AGENTS.md, so the rule goes in the repo's.
+ */
+function kilo(target: InstallTarget): HostResult {
+  const names = ["kilo.jsonc", "kilo.json"];
+  const config = isUser(target)
+    ? existing(inHome(target, ".config", "kilo"), names)
+    : existing(target.root, names);
+  return {
+    files: [
+      mcpKey(
+        config,
+        ["mcp", "prism"],
+        {
+          type: "local",
+          command: [target.node, target.bin],
+          enabled: true,
+          environment: { NODE_USE_SYSTEM_CA: "1", PRISM_MCP_BIN: target.bin },
+        },
+        true,
+      ),
+      ...(isUser(target) ? [] : [ruleBlock(inRoot(target, "AGENTS.md"))]),
+    ],
+    notes: isUser(target)
+      ? [
+          "Kilo: the prepare/receipt rule is per repo: run `prism install kilo --project` in each repo that should have it.",
+        ]
+      : [],
+  };
+}
+
+/**
+ * Goose (goose-docs.ai/docs/guides/config-files, /context-engineering/using-goosehints):
+ * a stdio extension in config.yaml, written as a marked block so the user's
+ * YAML and comments stay as they are. Goose has no project config file.
+ */
+function goose(target: InstallTarget): HostResult {
+  const config =
+    process.platform === "win32"
+      ? join(
+          appConfigDir(target, "goose", join("Block", "goose", "config")),
+          "config.yaml",
+        )
+      : inHome(target, ".config", "goose", "config.yaml");
+  const files: InstallFile[] = [];
+  if (isUser(target)) {
+    writeYamlExtension(config, gooseExtension(target));
+    files.push({ kind: "block", path: config, marker: "yaml" });
+  }
+  files.push(
+    ruleBlock(
+      isUser(target)
+        ? inHome(target, ".config", "goose", ".goosehints")
+        : inRoot(target, "AGENTS.md"),
+    ),
+  );
+  return {
+    files,
+    notes: isUser(target)
+      ? []
+      : [
+          "Goose has no per-project MCP file: run `prism install goose` once for the extension.",
+        ],
+  };
+}
+
+/** The `prism:` extension, indented by `pad`. Strings as JSON, which YAML reads. */
+export function gooseExtension(
+  target: Pick<InstallTarget, "node" | "bin">,
+  pad = "  ",
+): string {
+  return [
+    "prism:",
+    "  name: prism",
+    "  type: stdio",
+    `  cmd: ${JSON.stringify(target.node)}`,
+    `  args: [${JSON.stringify(target.bin)}]`,
+    "  envs:",
+    '    NODE_USE_SYSTEM_CA: "1"',
+    `    PRISM_MCP_BIN: ${JSON.stringify(target.bin)}`,
+    "  enabled: true",
+    "  timeout: 300",
+  ]
+    .map((line) => `${pad}${line}`)
+    .join("\n");
+}
+
+/**
+ * Puts the extension under `extensions:` between `# prism:` marker comments.
+ * Refuses, with the snippet to paste, a layout it cannot edit line by line
+ * (flow style, or a `prism` extension the user wrote).
+ */
+export function writeYamlExtension(path: string, body: string): void {
+  const text = existsSync(path) ? readFileSync(path, "utf8") : "";
+  const lines = text.split("\n");
+  const begin = lines.findIndex((line) => line.trim() === TOML_BEGIN);
+  const end = lines.findIndex((line) => line.trim() === TOML_END);
+  const refuse = (why: string): never => {
+    throw new Error(
+      `${path}: ${why}. Add this under \`extensions:\` yourself:\n${body.replace(/^ {2}/gm, "")}`,
+    );
+  };
+  const block = (pad: string) => [
+    `${pad}${TOML_BEGIN}`,
+    ...body.split("\n").map((line) => line.replace(/^ {2}/, pad)),
+    `${pad}${TOML_END}`,
+  ];
+  if (begin >= 0 && end > begin) {
+    const pad = /^\s*/.exec(lines[begin]!)![0];
+    lines.splice(begin, end - begin + 1, ...block(pad));
+  } else {
+    const at = lines.findIndex((line) => /^extensions\s*:/.test(line));
+    if (at < 0) {
+      while (lines.length > 0 && lines[lines.length - 1] === "") lines.pop();
+      lines.push("extensions:", ...block("  "), "");
+    } else {
+      if (!/^extensions\s*:\s*(#.*)?$/.test(lines[at]!))
+        refuse("`extensions` is not a block mapping");
+      let pad = "";
+      for (const line of lines.slice(at + 1)) {
+        if (line.trim() === "" || line.trim().startsWith("#")) continue;
+        if (!/^\s/.test(line)) break;
+        const indent = /^\s*/.exec(line)![0];
+        pad ||= indent; // the first entry sets the map's indent
+        if (indent === pad && /^\s*prism\s*:/.test(line))
+          refuse("it already has a `prism` extension Prism did not write");
+      }
+      pad ||= "  ";
+      lines.splice(at + 1, 0, ...block(pad));
+    }
+  }
+  const next = lines.join("\n");
+  atomicWrite(path, next.endsWith("\n") ? next : `${next}\n`);
+}
+
+/** Removes the marked extension; deletes a file left with nothing else. */
+export function removeYamlBlock(path: string): boolean {
+  if (!existsSync(path)) return false;
+  const lines = readFileSync(path, "utf8").split("\n");
+  const begin = lines.findIndex((line) => line.trim() === TOML_BEGIN);
+  const end = lines.findIndex((line) => line.trim() === TOML_END);
+  if (begin < 0 || end < begin) return false;
+  lines.splice(begin, end - begin + 1);
+  const next = lines.join("\n");
+  if (/^\s*(extensions\s*:\s*)?$/.test(next)) rmSync(path, { force: true });
+  else atomicWrite(path, next);
+  return true;
+}
+
 export function installHost(target: InstallTarget): HostResult {
   switch (target.host) {
     case "claude":
@@ -509,6 +1109,37 @@ export function installHost(target: InstallTarget): HostResult {
       return codex(target);
     case "opencode":
       return opencode(target);
+    case "gemini":
+      return gemini(target);
+    case "qwen":
+      return qwen(target);
+    case "windsurf":
+      return windsurf(target);
+    case "kiro":
+      return kiro(target);
+    case "copilot":
+      return copilot(target);
+    case "vscode":
+      return vscode(target);
+    case "cline":
+      return cline(target);
+    case "amp":
+      return amp(target);
+    case "droid":
+      return droid(target);
+    case "zed":
+      return zed(target);
+    case "kilo":
+      return kilo(target);
+    case "goose":
+      return goose(target);
+    case "agents-md":
+      return {
+        files: [ruleBlock(inRoot(target, "AGENTS.md"))],
+        notes: [
+          "AGENTS.md: the prepare/receipt rule is in this repo. Add the Prism MCP server to your agent by hand: https://www.prismhq.in/docs/start/install lists the snippet per host.",
+        ],
+      };
   }
 }
 
@@ -523,10 +1154,16 @@ function removeOne(file: InstallFile): boolean {
   switch (file.kind) {
     case "json-key":
       return deleteJsonKey(file.path, file.key);
+    case "jsonc-key":
+      return deleteJsoncKey(file.path, file.key, atomicWrite);
     case "claude-hooks":
       return removeClaudeHooks(file.path);
+    case "hooks-json":
+      return removeHooksJson(file.path);
     case "block":
-      return removeBlock(file.path, file.marker);
+      return file.marker === "yaml"
+        ? removeYamlBlock(file.path)
+        : removeBlock(file.path, file.marker);
     case "file": {
       if (!existsSync(file.path)) return false;
       rmSync(file.path, { recursive: true, force: true });

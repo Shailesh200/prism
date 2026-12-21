@@ -35,8 +35,11 @@ Nothing is connected yet. `prism install all` writes each agent’s config so th
 agent starts that local server, and records what it wrote in
 `~/.prism/install.json`. `prism uninstall` removes exactly that and nothing
 else. Codex is skipped when `~/.codex` is not there. One agent only: `prism
-install claude`, `cursor`, `codex`, or `opencode`. Add `--project` to write
+install <host>` with a name from [Agent hosts](/docs/reference/agents). Add `--project` to write
 into this repository instead of your home.
+
+That page also lists each host's files, the Claude Code marketplace and the
+agents Prism does not wire.
 
 Quit the agent and open it again. The first time you use Prism in a
 repository, the index is built under `~/.prism/`. The server it starts is the
@@ -83,8 +86,9 @@ version.
 Prism does not rewrite `~/.claude` on its own. If a release changes those
 hooks, run `prism install claude` again. A project file at
 `.claude/settings.json` can update on the next session when Prism wrote it and
-nobody edited it by hand. Cursor and Codex have no Prism hooks to refresh.
-opencode keeps the plugin file it already has.
+nobody edited it by hand. `prism upgrade` rewrites the Cursor and Codex
+hooks with the rest of their config. opencode keeps the plugin file it already
+has.
 
 ## What Prism writes
 
