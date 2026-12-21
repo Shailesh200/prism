@@ -64,6 +64,8 @@ async function startTestDaemon(env: NodeJS.ProcessEnv): Promise<void> {
   });
   if (started.kind !== "started") throw new Error("daemon did not start");
   stopDaemon = started.close;
+  // `/v1/prompt` answers "indexing" until the first index lands (M-101).
+  await started.pool.get(repo);
 }
 
 async function connect(env: NodeJS.ProcessEnv) {
@@ -197,6 +199,73 @@ describe("auto-Prepare through the daemon", () => {
     expect(context).not.toContain("src/features/dashboard/Dashboard.ts");
     expect(budget).toBeGreaterThan(0);
     expect(budget).toBeLessThanOrEqual(900);
+  });
+
+  it("M-101: /v1/prompt never waits on a multi-second index: 'indexing' at once, a block after", async () => {
+    const env = { ...process.env, PRISM_HOME: home, PRISM_DAEMON: "1" };
+    let release = (): void => undefined;
+    const gate = new Promise<void>((resolve) => (release = resolve));
+    const started = await startDaemon({
+      buildId: daemonBuildId(),
+      tools: daemonTools(),
+      routes: await daemonRoutes(),
+      env,
+      timers: false,
+      log: () => undefined,
+      // A first index that takes as long as the test says (seconds on a big repo).
+      openWorkspace: (root) => {
+        const opened = Prism.create().openRepository(root);
+        if (!opened.ok) return opened;
+        const workspace = opened.value;
+        const index = workspace.index.bind(workspace);
+        return {
+          ok: true,
+          value: Object.assign(workspace, {
+            index: async (...args: Parameters<typeof index>) => {
+              await gate;
+              return index(...args);
+            },
+          }),
+        };
+      },
+    });
+    if (started.kind !== "started") throw new Error("daemon did not start");
+    stopDaemon = started.close;
+    const ask = async () => {
+      const begun = performance.now();
+      const res = await fetch(`http://127.0.0.1:${started.port}/v1/prompt`, {
+        method: "POST",
+        headers: {
+          Authorization: `Bearer ${started.token}`,
+          "Content-Type": "application/json",
+        },
+        body: JSON.stringify({
+          root: repo,
+          prompt: "fix renderDashboard so it shows the widget count",
+        }),
+      });
+      const body = (await res.json()) as {
+        ok: boolean;
+        value?: { status?: string; text?: string | null };
+      };
+      return { ms: performance.now() - begun, body };
+    };
+    const during: number[] = [];
+    for (let i = 0; i < 5; i += 1) {
+      const answer = await ask();
+      expect(answer.body).toMatchObject({
+        ok: true,
+        value: { status: "indexing" },
+      });
+      during.push(answer.ms);
+    }
+    // The old route waited INDEX_ANSWER_MS (2 s) before answering.
+    expect(Math.max(...during)).toBeLessThan(300);
+    release();
+    await started.pool.get(repo);
+    const after = await ask();
+    expect(after.body.ok).toBe(true);
+    expect(after.body.value?.status).toBeUndefined();
   });
 
   it("writes this session's pack for the pre-edit hook", async () => {

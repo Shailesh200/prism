@@ -32,6 +32,7 @@ export {
   type IndexCacheDb,
 } from "./cache/db.js";
 export { indexSqlitePath, prismCacheDir } from "./cache/paths.js";
+export { loadCachedSnapshot } from "./cache/store.js";
 export {
   SCHEMA_VERSION,
   migrate,

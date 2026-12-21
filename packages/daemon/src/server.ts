@@ -27,7 +27,7 @@ import {
   prismError,
 } from "@repo-prism/shared";
 import { readBattery, shouldPauseForBattery } from "./battery.js";
-import { recordEvent } from "@repo-prism/shared/events";
+import { recordEvent, trace } from "@repo-prism/shared/events";
 import { BUILD_HEADER, type DaemonStatus, daemonHealth } from "./client.js";
 import { type DaemonConfig, readDaemonConfig } from "./config.js";
 import { daemonDir } from "./paths.js";
@@ -55,6 +55,11 @@ export type DaemonTool = {
     context: DaemonToolContext,
     args: unknown,
   ): Promise<Result<unknown, PrismError>>;
+  /**
+   * Set for routes that must never wait on an index (`/v1/prompt`, M-101):
+   * with no indexed workspace yet, this is the answer, sent at once.
+   */
+  whenIndexing?: () => unknown;
 };
 
 export type DaemonRootRoute = {
@@ -199,12 +204,13 @@ const INDEX_ANSWER_MS = 2_000;
 async function workspaceForTool(
   pool: WorkspacePool,
   root: string,
+  waitMs: number = INDEX_ANSWER_MS,
 ): Promise<Result<PrismWorkspace, PrismError>> {
   let timer: ReturnType<typeof setTimeout> | undefined;
   const raced = await Promise.race([
     pool.get(root).then((result) => ({ kind: "done" as const, result })),
     new Promise<{ kind: "wait" }>((resolve) => {
-      timer = setTimeout(() => resolve({ kind: "wait" }), INDEX_ANSWER_MS);
+      timer = setTimeout(() => resolve({ kind: "wait" }), waitMs);
     }),
   ]);
   clearTimeout(timer);
@@ -441,13 +447,28 @@ export async function startDaemon(
       }
       const args = tool.parseArgs(internal ? body : (body.args ?? {}));
       if (!args.ok) return send(res, 400, { ok: false, error: args.error });
-      const ready = await workspaceForTool(pool, root);
-      if (!ready.ok) return send(res, 200, { ok: false, error: ready.error });
+      const label = internal ? path : `call ${String(body.tool)}`;
+      const begun = performance.now();
+      const ready = await workspaceForTool(
+        pool,
+        root,
+        tool.whenIndexing ? 0 : INDEX_ANSWER_MS,
+      );
+      if (!ready.ok) {
+        trace(`${label} (not ready)`, begun, env);
+        if (
+          tool.whenIndexing &&
+          ready.error.code === PrismErrorCode.INDEX_REQUIRED
+        )
+          return send(res, 200, { ok: true, value: tool.whenIndexing() });
+        return send(res, 200, { ok: false, error: ready.error });
+      }
       try {
         const result = await tool.call(
           { workspace: ready.value, workspaceRoot: root, env },
           args.value,
         );
+        trace(label, begun, env);
         return send(
           res,
           200,

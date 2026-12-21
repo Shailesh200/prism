@@ -26,6 +26,7 @@ import {
 import { readDiffRanges, type PrismWorkspace } from "@repo-prism/core";
 import {
   findingsFromReceiptParts,
+  isDocOrAssetPath,
   isOperationalPath,
   isSupportedSourcePath,
   isTestPath,
@@ -411,12 +412,17 @@ export async function buildStructuralReceipt(
     selectedTests.length > 0 &&
     packagesWithoutDependencies(root, [...changedPaths, ...selectedTests])
       .length > 0;
-  const stacks = resolveStackChecks(root, sessionPaths);
+  // Docs and images only: no build or test can fail because of them, so a
+  // repo-wide check failing for its own reasons must not judge this change.
+  const docsOnly =
+    sessionPaths.length > 0 && sessionPaths.every(isDocOrAssetPath);
+  const stacks = docsOnly ? [] : resolveStackChecks(root, sessionPaths);
   const stackTests = stacks.flatMap((g) => g.tests);
   const stackRunnable = stacks.some(
     (g) => g.steps.length > 0 || g.skipped.length > 0,
   );
-  const runnable = (files.length > 0 && !missingDependencies) || stackRunnable;
+  const runnable =
+    (files.length > 0 && !missingDependencies && !docsOnly) || stackRunnable;
   const checksState: ChangeReceipt["checksState"] =
     runnable && options.runChecks !== false ? "pending" : "skipped";
   const decided = receiptVerdict({
@@ -1014,17 +1020,31 @@ async function classifyFailures(
     if (before === "no-tests") causes.set(check, "caused");
     else if (!before) causes.set(check, "unknown");
     else if (before.status === "passed") causes.set(check, "caused");
-    else if (
-      before.status === "failed" &&
-      before.signature &&
-      check.result.signature &&
-      failureIsPreexisting(before.signature, check.result.signature)
-    ) {
-      causes.set(check, "already-failing");
-    } else if (before.status === "failed") causes.set(check, "caused");
+    else if (before.status === "failed")
+      causes.set(
+        check,
+        newFailureShown(before.signature, check.result.signature)
+          ? "caused"
+          : "already-failing",
+      );
     else causes.set(check, "unknown");
   }
   return causes;
+}
+
+/**
+ * A check that also fails without the session's edits is blamed on them only
+ * when its output names a new failing file or more failures (M-101). Output
+ * that cannot be compared file by file (an unparsed runner, absolute paths
+ * that differ in the baseline copy) is not proof of a new failure.
+ */
+function newFailureShown(
+  before: CheckStepResult["signature"],
+  now: CheckStepResult["signature"],
+): boolean {
+  if (!before || !now) return false;
+  if (before.files.length === 0 || now.files.length === 0) return false;
+  return !failureIsPreexisting(before, now);
 }
 
 /** `test`, `pkg: test`, and stack test steps such as `test (pytest)`. */

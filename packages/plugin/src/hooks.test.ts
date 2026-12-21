@@ -1245,7 +1245,25 @@ describe("prompt hook injects the prepare pack (token fixes 1, 2, 4)", () => {
 
   it("a daemon busy indexing still lets the lens through inside 1 s (round 3)", async () => {
     const { home, cwd } = layout(snapshot);
-    for (const [i, answer] of [{ hang: true }, { ready: false }].entries()) {
+    // A hung daemon, then one with no index yet ("indexing"): the second
+    // prompt within 5 minutes does not repeat the line (M-101).
+    const answers = [
+      { hang: true },
+      {
+        prompt: {
+          text: null,
+          reason: "still indexing",
+          files: 0,
+          named: false,
+          status: "indexing",
+        },
+      },
+    ];
+    const lines = [
+      "Prism · Dev lens + index still updating, files skipped",
+      "Prism · Dev lens",
+    ];
+    for (const [i, answer] of answers.entries()) {
       const server = await fakeDaemon(home, answer);
       try {
         const boot = nodeBootMs();
@@ -1257,9 +1275,7 @@ describe("prompt hook injects the prepare pack (token fixes 1, 2, 4)", () => {
         const text = out.hookSpecificOutput?.additionalContext ?? "";
         expect(text).toMatch(/^Lens: Dev\n/);
         expect(text).not.toContain("Prism · files");
-        expect(out.systemMessage).toBe(
-          "Prism · Dev lens + files skipped (index busy)",
-        );
+        expect(out.systemMessage).toBe(lines[i]);
         // The hook leaves 150 ms of its 1 s cap for node start-up. A loaded CI
         // runner can take longer than that just to boot node, so only boot
         // time over 150 ms is added. Spawn-to-exit also includes process

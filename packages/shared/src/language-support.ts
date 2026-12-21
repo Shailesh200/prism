@@ -34,6 +34,18 @@ export function sourceLanguageOf(path: string): string | null {
   return null;
 }
 
+/**
+ * Docs and media (M-101): a change made only of these cannot break a build or
+ * a test, so the receipt runs no code checks for it. Config files (JSON,
+ * YAML, TOML, lockfiles) are not in this list: they can break both.
+ */
+const DOC_OR_ASSET =
+  /\.(?:md|mdx|markdown|txt|rst|adoc|png|jpe?g|gif|svg|webp|avif|ico|bmp|pdf|mp4|mov|webm|mp3|wav)$/i;
+
+export function isDocOrAssetPath(path: string): boolean {
+  return DOC_OR_ASSET.test(path);
+}
+
 export function isSupportedSourcePath(path: string): boolean {
   return SUPPORTED_SOURCE_EXT.test(path);
 }

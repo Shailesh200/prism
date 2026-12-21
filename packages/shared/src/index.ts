@@ -648,6 +648,7 @@ export {
   type WellKnownStackDomain,
 } from "./stack.js";
 export {
+  isDocOrAssetPath,
   isSupportedSourcePath,
   languageLabelOf,
   parseConfidenceOf,

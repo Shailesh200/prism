@@ -131,6 +131,8 @@ export async function promptContext(
   const prepared = await workspace.prepareChange({
     task: prompt.slice(0, 400),
     budget: AUTO_PREPARE_BUDGET,
+    // Last built graphs, marked stale, over a graph build after a reindex.
+    allowStale: true,
   });
   if (!prepared.ok) return prepared;
   const prep = prepared.value;

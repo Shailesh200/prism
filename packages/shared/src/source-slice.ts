@@ -7,12 +7,28 @@ export const SIGNATURE_CLIP = 160;
 /** Bodies longer than this stay out of prepare; fetch via graph symbol. */
 export const PREPARE_BODY_MAX_LINES = 40;
 
+/** Newline offsets of the last text asked about: callers slice one file many times. */
+let lastText: string | undefined;
+let lastNewlines: number[] = [];
+
 /** 1-based line of a UTF-16 offset in `text`. */
 export function lineAtOffset(text: string, offset: number): number {
-  let line = 1;
+  if (text !== lastText) {
+    lastNewlines = [];
+    for (let i = text.indexOf("\n"); i !== -1; i = text.indexOf("\n", i + 1))
+      lastNewlines.push(i);
+    lastText = text;
+  }
   const end = Math.min(Math.max(0, offset), text.length);
-  for (let i = 0; i < end; i += 1) if (text.charCodeAt(i) === 10) line += 1;
-  return line;
+  // Count newlines before `end` by binary search.
+  let lo = 0;
+  let hi = lastNewlines.length;
+  while (lo < hi) {
+    const mid = (lo + hi) >> 1;
+    if (lastNewlines[mid]! < end) lo = mid + 1;
+    else hi = mid;
+  }
+  return lo + 1;
 }
 
 function clipSig(text: string): string {

@@ -1,6 +1,7 @@
 /** @repo-prism/core — public SDK façade (only supported integration surface). */
 
 export { Prism, type PrismClient, type PrismClientOptions } from "./prism.js";
+export { openCachedRepository } from "./cached-workspace.js";
 export {
   listIndexedWorkspaces,
   type IndexedWorkspace,
