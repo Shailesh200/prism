@@ -1563,7 +1563,7 @@ async function claimEdit(rel) {
  * PreCompact (M-104 D3): write the handoff note before the host compacts,
  * through the daemon, or `prism-mcp --hook handoff` when it is off.
  */
-async function handoff() {
+async function writeHandoff() {
   const id = typeof input.session_id === "string" ? input.session_id : "";
   const record = await liveDaemon();
   if (record) {
@@ -1702,7 +1702,7 @@ if (strength === "off") {
 } else if (event === "stop-wait") {
   await stopWait();
 } else if (event === "handoff") {
-  await handoff();
+  await writeHandoff();
 } else if (strength === "lite") {
   emit({}, "strength lite", "skipped");
 } else if (event === "before-edit") {
