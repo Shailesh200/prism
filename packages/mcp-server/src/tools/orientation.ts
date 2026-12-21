@@ -7,6 +7,7 @@ import { access } from "node:fs/promises";
 import { ok, unusedTools } from "@repo-prism/shared";
 import { readEventLines } from "@repo-prism/shared/events";
 import { workspaceCacheDir } from "@repo-prism/shared/prism-home";
+import { featureSuggestions } from "@repo-prism/shared/tips";
 import { z } from "zod";
 import { boundList, limitInput } from "../limits.js";
 import { toWorkspaceRelative } from "../paths.js";
@@ -114,9 +115,9 @@ export const capabilities = defineTool({
   name: "capabilities",
   title: "Capabilities",
   description:
-    "List every Core analysis capability with availability and a reason when unavailable. Use this to tell 'not supported by this build' apart from a real failure.",
+    "List every Core analysis capability with availability and a reason when unavailable. Use this to tell 'not supported by this build' apart from a real failure. `suggestions`: up to three Prism features this user has not used yet (from the local event log).",
   inputSchema: {},
-  async call({ workspace }) {
+  async call({ workspace, env }) {
     const status = workspace.status();
     const caps = status.capabilities;
     const coreEntries = (
@@ -134,6 +135,7 @@ export const capabilities = defineTool({
 
     return ok({
       capabilities: coreEntries,
+      suggestions: featureSuggestions(env),
     });
   },
   // M-105: tools this repository has not called in 30 days. A suggestion for

@@ -10,7 +10,7 @@ server, and no Prism cloud.
 | Does my source code leave my machine? | No. |
 | Is there telemetry, analytics, or crash reporting? | A usage ping: the command or tool name, and whether it worked. No code, paths, or prompts. `PRISM_PULSE=0` turns it off. |
 | Is there an account or licence check? | No. |
-| Does Prism ever make a network request? | A daily update check, and a usage ping. Analysis makes none. |
+| Does Prism ever make a network request? | A daily update check, and a usage ping. Analysis makes none. Upgrades install only when you run `prism upgrade`, or opt in with `"autoUpgrade": true`. |
 | Where is my data stored? | `~/.prism/` on your machine. Nothing is written into your checkout. |
 
 ## The one network request
@@ -18,10 +18,15 @@ server, and no Prism cloud.
 Once a day at most, `prism-mcp` asks the npm registry
 (`registry.npmjs.org`) for the latest published version of
 `@prismapp/mcp-server`. The request carries no repository data. The answer is
-cached in `~/.prism/update.json`. If a newer version exists, Prism prints
-"update available: run `prism upgrade`"; it never downloads, installs or
-relaunches anything by itself. Local checkouts never check. Set
-`PRISM_SKIP_SELF_UPDATE=1` to turn it off.
+cached in `~/.prism/update.json`. The session hook and the `prism` CLI only
+read that cache; they make no request of their own. If a newer version exists,
+Prism shows "Prism X.Y.Z available — run `/prism-upgrade` (or `prism upgrade`)".
+By default it never downloads, installs or relaunches anything by itself. Only
+if you set `"autoUpgrade": true` in `~/.prism/config.json` does the `prism`
+CLI (never the hooks or the MCP server) run `prism upgrade` in the background,
+at most once a day, when the cache names a newer version; that installs
+`@prismapp/cli` from the npm registry with your package manager (ADR-0073).
+Local checkouts never check. Set `PRISM_SKIP_SELF_UPDATE=1` to turn it off.
 
 ## The usage ping
 
@@ -49,8 +54,10 @@ loopback.
 | `~/.prism/workspaces/<key>/hooks/` | The hook snapshot and the session baseline |
 | `~/.prism/workspaces/<key>/receipts/` | The last 20 stop receipts |
 | `~/.prism/workspaces/<key>/memory.json` | Notes saved with `prism remember` |
+| `~/.prism/workspaces/<key>/session/` | Per agent session: its mode, the guideline typed after a mode command, tips shown |
+| `~/.prism/workspaces/<key>/guidelines.json` | Rules saved with `prism guideline` or `/prism-guideline` |
 | `~/.prism/envelope-ledger.jsonl` | Tool-call receipts: tool, counts, bytes. Never source or prompts |
-| `~/.prism/events.jsonl` | What hooks, the daemon and the snapshot writer did, and why when they could not |
+| `~/.prism/events.jsonl` | What hooks, the daemon, the snapshot writer and MCP tool calls did (tool name, outcome, time), and why when they could not. Read by `prism stats`, the `/prism` guide and tips |
 | `~/.prism/install.json` | What `prism install` wrote, so `prism uninstall` can remove exactly that |
 | `~/.prism/update.json` | The cached update check |
 

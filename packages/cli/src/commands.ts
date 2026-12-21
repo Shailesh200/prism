@@ -12,6 +12,7 @@ import { graphCommand } from "./commands/graph.js";
 import { habitCommand } from "./commands/habit.js";
 import { strengthCommand } from "./commands/strength.js";
 import { lensCommand } from "./commands/lens.js";
+import { guidelineCommand, modeCommand } from "./commands/mode.js";
 import {
   installCommand,
   uninstallCommand,
@@ -669,6 +670,56 @@ export const COMMANDS: readonly CommandSpec[] = [
     examples: [
       'prism habit add "start my day" --step "github: list my open PRs and review requests" --step "linear: my in-progress issues" --step "notion: read Daily notes for today" --output standup',
       'prism habit show "start my day"',
+    ],
+  },
+  {
+    name: "mode",
+    group: "Assess a change",
+    summary:
+      "Set the agent session's sticky mode: dev (write code), qa (test first, then bugs), architect (plan), or off",
+    handler: modeCommand,
+    arguments: [
+      {
+        syntax: "[mode]",
+        description: "dev, qa, architect or off; omit to show the mode",
+      },
+      {
+        syntax: "[guideline...]",
+        description: "A one-off rule for this session",
+      },
+    ],
+    options: [
+      {
+        flags: "--session <id>",
+        description:
+          "The agent session to set (default: the one active last in this repository)",
+      },
+    ],
+    examples: [
+      "prism mode qa",
+      "prism mode architect keep the public API",
+      "prism mode off",
+    ],
+  },
+  {
+    name: "guideline",
+    group: "Memory",
+    summary:
+      "Save a rule this repository follows (text, or a file that holds it) for reviews to check",
+    handler: guidelineCommand,
+    arguments: [
+      { syntax: "<text-or-path...>", description: "The rule, or a repo path" },
+    ],
+    options: [
+      {
+        flags: "--mode <mode>",
+        description: "Only for this mode: dev, qa or architect (repeatable)",
+        repeatable: true,
+      },
+    ],
+    examples: [
+      'prism guideline "money is integer cents"',
+      "prism guideline docs/STYLE.md --mode dev",
     ],
   },
   {

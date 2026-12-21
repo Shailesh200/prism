@@ -41,6 +41,8 @@ export const CLI_COMMAND_NAMES = [
   "review-comments",
   "lens",
   "habit",
+  "mode",
+  "guideline",
   "remember",
   "forget",
   "memories",

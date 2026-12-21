@@ -168,7 +168,7 @@ export function registerTools(
       async (rawArgs: unknown) => {
         const started = Date.now();
         const note = (ok: boolean, code?: string) => {
-          // M-105: per-repository usage, for `prism tools list` and `doctor`.
+          // Local only: `prism stats`, `prism tools list`, `doctor`, the `/prism` guide and tips read it.
           recordEvent(
             {
               event: `tool.${tool.name}`,
