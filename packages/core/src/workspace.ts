@@ -785,7 +785,7 @@ export function createWorkspace(options: {
   const rootPath = options.rootPath;
   ensureWorkspacePrismSync(rootPath);
   const repoId = unsafeRepoId(`repo:${rootPath}`);
-  // M-057 P-B6 — `.prism/config.json` (missing → empty). Invalid file fails soft
+  // M-057 P-B6 — the repository config (missing → empty). Invalid file fails soft
   // with empty config so open still works; index warnings can surface later.
   const loadedConfig = loadPrismConfigSync(rootPath);
   const prismConfig: PrismConfig = loadedConfig.ok ? loadedConfig.value : {};
@@ -1107,7 +1107,7 @@ export function createWorkspace(options: {
     const satisfiedChanged = isFullRun ? [...pendingChanged] : [];
     const satisfiedDeleted = isFullRun ? [...pendingDeleted] : [];
 
-    // flags (indexOptions) > .prism/config.json > indexer defaults (M-057 P-B6)
+    // flags (indexOptions) > repository config > indexer defaults (M-057 P-B6)
     const limits = mergeIndexLimits({
       defaults: {
         maxFileBytes: DEFAULT_MAX_FILE_BYTES,

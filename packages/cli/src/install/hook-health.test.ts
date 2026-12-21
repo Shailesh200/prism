@@ -83,7 +83,7 @@ describe("prism doctor hook checks (round 4)", () => {
       claudeHookCheck(settings, { fix: false, home: t.home }),
     ).toMatchObject({
       status: "ok",
-      detail: expect.stringContaining("match 2.0.0"),
+      detail: expect.stringContaining("match 2.1.0"),
     });
 
     // What 2.0.0 wrote before the session-end verdict, beside a user hook.

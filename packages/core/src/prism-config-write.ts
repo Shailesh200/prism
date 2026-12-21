@@ -1,5 +1,5 @@
 /**
- * Persist `.prism/config.json` (M-057 P-B6 write-through from IDE settings).
+ * Persist the repository config, `~/.prism/workspaces/<key>/config.json` (M-057 P-B6 write-through from IDE settings).
  */
 
 import { existsSync } from "node:fs";
@@ -23,7 +23,7 @@ import { loadPrismConfig } from "./prism-config-load.js";
 
 export type WritePrismConfigOptions = {
   /**
-   * Migration mode (M-057 P-B6): write only when `.prism/config.json` does
+   * Migration mode (M-057 P-B6): write only when the repository config does
    * not exist yet. A hand-edited or CLI-written file is never clobbered by
    * the IDE settings store's startup migration. When skipped, the existing
    * file's config is returned.

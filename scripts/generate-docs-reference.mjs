@@ -247,6 +247,39 @@ export const PRISM_ALL_TOOL_COUNT = ${allTools.length};
 `;
 }
 
+/**
+ * The JSON Schema for `prism.setup.json` (ADR-0070), from the zod schema in
+ * shared. Editors read it through the file's `$schema`; the website serves
+ * the copy at /schema/setup-1.json. zod-to-json-schema comes with the MCP SDK
+ * (the server's own dependency), so the repository root adds none.
+ */
+async function setupSchemaJson() {
+  const { createRequire } = await import("node:module");
+  const fromServer = createRequire(
+    join(repoRoot, "packages/mcp-server/package.json"),
+  );
+  const sdk = fromServer.resolve("@modelcontextprotocol/sdk/server/mcp.js");
+  const { zodToJsonSchema } = createRequire(sdk)("zod-to-json-schema");
+  const setup = await import(
+    pathToFileURL(join(repoRoot, "packages/shared/dist/setup.js")).href
+  );
+  const schema = zodToJsonSchema(setup.SetupFileSchema, {
+    $refStrategy: "none",
+    target: "jsonSchema7",
+  });
+  return `${JSON.stringify(
+    {
+      ...schema,
+      $id: setup.SETUP_SCHEMA_URL,
+      title: "prism.setup.json",
+      description:
+        "A shared Prism setup: lenses, habits, agents, MCP servers, hooks and settings. Written by `prism setup export`, applied by `prism setup apply`.",
+    },
+    null,
+    2,
+  )}\n`;
+}
+
 const PAGES = [
   ["cli-commands.md", cliCommandsPage],
   ["mcp-tools.md", mcpToolsPage],
@@ -259,6 +292,11 @@ const MODULES = [
     join(repoRoot, "packages/shared/src/generated/tool-count.ts"),
     toolCountModule,
   ],
+  [
+    join(repoRoot, "packages/shared/src/generated/setup-1.schema.json"),
+    setupSchemaJson,
+  ],
+  [join(repoRoot, "apps/website/public/schema/setup-1.json"), setupSchemaJson],
 ];
 
 const check = process.argv.includes("--check");

@@ -35,7 +35,7 @@ export type GlobalOptions = {
   readonly verbose: boolean;
   /** Explicit consent for the gated paths. Never implied. */
   readonly yes: boolean;
-  /** Override `.prism/config.json` maxFileBytes (M-057 P-B6). */
+  /** Override the repository config's maxFileBytes (M-057 P-B6). */
   readonly maxFileBytes?: number | undefined;
   /** Extra exclude globs (M-057 P-B6). */
   readonly excludeGlobs?: readonly string[] | undefined;

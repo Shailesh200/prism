@@ -1,5 +1,5 @@
 /**
- * Load `.prism/config.json` for a workspace root (M-057 P-B6).
+ * Load the repository config (`~/.prism/workspaces/<key>/config.json`) for a workspace root (M-057 P-B6).
  * Missing file → empty config. Invalid JSON / schema → error.
  */
 

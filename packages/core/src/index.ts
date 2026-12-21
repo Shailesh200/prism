@@ -18,6 +18,27 @@ export {
 } from "./git/outcomes.js";
 export type { PrismGitignoreStatus } from "./git/prism-gitignore.js";
 export { loadPrismConfig, loadPrismConfigSync } from "./prism-config-load.js";
+export {
+  setupApply,
+  setupExport,
+  setupPlan,
+  setupStatePath,
+  setupStatus,
+  type SetupApplyResult,
+  type SetupExportResult,
+  type SetupFileChange,
+  type SetupMerge,
+  type SetupOptions,
+  type SetupPlan,
+  type SetupStatus,
+} from "./setup.js";
+export {
+  buildHandoffNote,
+  handoffDir,
+  latestHandoff,
+  writeHandoffNote,
+  type HandoffNote,
+} from "./handoff.js";
 export { writePrismConfig } from "./prism-config-write.js";
 export type { WritePrismConfigOptions } from "./prism-config-write.js";
 export {

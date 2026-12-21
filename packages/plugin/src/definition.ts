@@ -213,7 +213,7 @@ export function geminiExtension(
  * and the documented fix does not match what they have. A test asserts they
  * stay equal.
  */
-/** Claude Code lifecycle hooks (ADR-0058, ADR-0065). One script, five events. */
+/** Claude Code lifecycle hooks (ADR-0058, ADR-0065). One script, six events. */
 export function claudeHooks(): Record<string, unknown> {
   const command = (name: string, timeout: number) => ({
     type: "command",
@@ -249,6 +249,8 @@ export function claudeHooks(): Record<string, unknown> {
           ],
         },
       ],
+      // The handoff note before the host compacts (M-104).
+      PreCompact: [{ hooks: [command("handoff", 10)] }],
     },
   };
 }
@@ -290,7 +292,7 @@ export function devMcpConfig(target: {
   };
 }
 
-/** Same five events, with the workspace build baked into the command. */
+/** Same six events, with the workspace build baked into the command. */
 export function devClaudeHooks(target: {
   readonly node: string;
   readonly mcpBin: string;
@@ -333,6 +335,8 @@ export function devClaudeHooks(target: {
           ],
         },
       ],
+      // The handoff note before the host compacts (M-104).
+      PreCompact: [{ hooks: [command("handoff", 10)] }],
     },
   };
 }

@@ -1,0 +1,92 @@
+---
+title: Share your setup
+description: One committed file, prism.setup.json, gives your team and cloud agents the same lenses, habits, agents, MCP servers and hooks.
+source: packages/shared/src/setup.ts; packages/core/src/setup.ts; packages/cli/src/commands/setup.ts; packages/core/src/handoff.ts
+---
+
+> `prism setup export` writes `prism.setup.json` at the repository root. A teammate runs `prism setup apply` and gets the same setup in their own agent.
+
+## What goes in the file
+
+| Key | What it holds |
+|---|---|
+| `modes.default` | The mode a session starts in: `dev`, `qa` or `architect` |
+| `lenses` | Your custom lenses (definitions only) |
+| `habits` | Your habits |
+| `guidelines`, `review` | Repo guidelines and review add-ons (see [lenses](/docs/guides/lenses)) |
+| `agents` | Subagents: `name`, `description`, `model`, `tools`, `mode`, `prompt` |
+| `mcpServers` | MCP servers: `command`, `args`, `env` (values are `${NAME}` placeholders) |
+| `hooks` | Claude Code hooks: `event`, `command`, `matcher` |
+| `settings` | `strength`, `extraTools`, `tips` |
+| `hosts` | Which agents to write for: `claude`, `cursor`, `codex`, `opencode` |
+
+It never holds the index, memories, review history, receipts, stats, lens
+facts, finding mutes, absolute paths or secrets: export and apply refuse such a
+string and name the field. Env values are written as `${NAME}`. Editors
+validate the file through its `$schema`.
+
+## Export
+
+```bash
+prism setup export            # writes ./prism.setup.json
+prism setup export --out x.json
+```
+
+Export reads your lenses, habits and user config, and this repository's own
+MCP servers and hooks (Prism's left out). Agents, guidelines, review and hosts
+you write by hand; export keeps them.
+
+## Apply
+
+```bash
+prism setup apply --dry-run   # show what would change
+prism setup apply             # write it; asks before anything that runs code
+prism setup apply --host cursor
+```
+
+Apply writes each agent's own files:
+
+- Claude Code: `.claude/agents/<name>.md`, `.claude/skills/<habit>/SKILL.md`, `.mcp.json`, hooks in `.claude/settings.json` (your other hooks stay)
+- Cursor: `.cursor/rules/prism-<agent>.mdc`, `.cursor/mcp.json`
+- Codex: a block in `AGENTS.md`, a block in `.codex/config.toml`
+- opencode: `opencode.json` `mcp`, a block in `AGENTS.md`
+
+Lenses and habits are added to `~/.prism`; one you already have stays, and
+apply prints the conflict. A second apply changes nothing. `prism setup status`
+and `prism doctor` show drift.
+
+## Trust
+
+MCP servers and hooks run commands. Apply lists each one and writes them only
+after you answer `y`, or with `--yes`. The approval, kept per repository in
+`~/.prism/workspaces/<key>/setup-trust.json`, covers exactly those commands:
+when one changes, apply asks again. Text changes apply without asking. A new
+or changed file gets one line at session start; Prism never applies by itself.
+
+## Cloud and remote agents
+
+Agents that run elsewhere need nothing from Prism beyond the repository:
+
+- **Claude Code on the web** clones the repository and reads `.claude/` and
+  `.mcp.json`. Commit the files `prism setup apply` wrote, or run
+  `prism setup apply --yes` in the environment's setup script.
+- **GitHub Actions**: install Prism in the workflow, then add a step `prism setup apply --yes`
+  before the agent step, or commit the applied files.
+- **Agent SDK**: with `settingSources: ["project"]` the SDK reads the
+  repository's `.claude/` settings, agents and skills that apply wrote.
+
+Only use `--yes` where you already reviewed the file's commands.
+
+## Parallel agents
+
+For agents on one repository (one checkout or several worktrees), the daemon
+tracks which session holds which files (loopback only, 30 minutes).
+`prepare_change` and `guard_session` add `otherSessions` when another live
+session holds or changed the same file.
+
+## Handoff notes
+
+At stop and before compaction Prism writes
+`~/.prism/workspaces/<key>/handoff/<session>.md`: changed files, the verdict and
+what is unproven, decisions, next steps. The next session gets one line
+pointing at it. `prism handoff --out <path>` writes it for a teammate.

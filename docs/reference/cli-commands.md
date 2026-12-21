@@ -388,7 +388,7 @@ Set the agent session's sticky mode: dev (write code), qa (test first, then bugs
 
 | Option | Meaning |
 |---|---|
-| `--session <id>` | The agent session to set (default: the one active last in this repository) |
+| `--session <id>` | The agent session (default: the one active last in this repository) |
 
 ```bash
 prism mode qa
@@ -489,6 +489,53 @@ prism route src/cli.ts src/output.ts
 ```
 
 ## Memory
+
+### `prism setup [action]`
+
+Share your Prism setup through the repository: export or apply prism.setup.json
+
+| Argument | Meaning |
+|---|---|
+| `[action]` | status (default), export, or apply |
+
+| Option | Meaning |
+|---|---|
+| `--out <path>` | Write the file here instead of the default place |
+| `--dry-run` | Show what would happen; change nothing and call no model |
+| `--host <host>` | apply: only this host (claude, cursor, codex, opencode) |
+
+```bash
+prism setup export
+```
+
+```bash
+prism setup apply --dry-run
+```
+
+```bash
+prism setup apply --yes
+```
+
+```bash
+prism setup status
+```
+
+### `prism handoff`
+
+Write this session's handoff note: changed files, verdict, decisions, next steps
+
+| Option | Meaning |
+|---|---|
+| `--session <id>` | The agent session (default: the one active last in this repository) |
+| `--out <path>` | Write the file here instead of the default place |
+
+```bash
+prism handoff
+```
+
+```bash
+prism handoff --out ./handoff.md
+```
 
 ### `prism guideline [action] [text...]`
 
@@ -696,7 +743,7 @@ Measure your AI setup against a baseline on seeded tasks (costs model tokens; as
 
 | Option | Meaning |
 |---|---|
-| `--dry-run` | Print the plan and estimate; call no model |
+| `--dry-run` | Show what would happen; change nothing and call no model |
 
 ```bash
 prism bench setup --dry-run

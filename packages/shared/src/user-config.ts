@@ -9,12 +9,11 @@ import { mkdirSync, readFileSync, renameSync, writeFileSync } from "node:fs";
 import { dirname, join } from "node:path";
 import {
   parsePrismConfig,
-  PRISM_CONFIG_RELATIVE_PATH,
   StrengthSchema,
   type Strength,
 } from "./prism-config.js";
 import { z } from "zod";
-import { prismHomeDir } from "./prism-home.js";
+import { prismHomeDir, workspaceConfigPath } from "./prism-home.js";
 import { PrismErrorCode, prismError, type PrismError } from "./errors.js";
 import { err, ok, type Result } from "./result.js";
 
@@ -95,9 +94,15 @@ export function extraToolsFromEnv(
 
 export type StrengthSource = "repo" | "user" | "default";
 
-/** `{root}/.prism/config.json`, the per-repository override file. */
-export function repoConfigPath(root: string): string {
-  return join(root, PRISM_CONFIG_RELATIVE_PATH);
+/**
+ * The per-repository config: `~/.prism/workspaces/<key>/config.json`, the
+ * same file indexing reads. It is never inside the repository.
+ */
+export function repoConfigPath(
+  root: string,
+  env: NodeJS.ProcessEnv = process.env,
+): string {
+  return workspaceConfigPath(root, env);
 }
 
 function readJsonObject(
@@ -135,8 +140,9 @@ function readJsonObject(
 }
 
 /**
- * The strength in effect for `root` (plan P5): the repository's
- * `.prism/config.json` wins over `~/.prism/config.json`; default `full`.
+ * The strength in effect for `root` (plan P5): the repository config
+ * (`~/.prism/workspaces/<key>/config.json`) wins over `~/.prism/config.json`;
+ * default `full`.
  * `prism-hook.mjs` mirrors this order.
  */
 export function resolveStrength(
@@ -146,7 +152,7 @@ export function resolveStrength(
   { readonly strength: Strength; readonly source: StrengthSource },
   PrismError
 > {
-  const repo = readJsonObject(repoConfigPath(root));
+  const repo = readJsonObject(repoConfigPath(root, env));
   if (!repo.ok) return repo;
   const repoConfig = parsePrismConfig(repo.value);
   if (!repoConfig.ok) return repoConfig;
@@ -169,7 +175,9 @@ export function setStrength(
   env: NodeJS.ProcessEnv = process.env,
 ): Result<{ readonly path: string }, PrismError> {
   const path =
-    target.scope === "repo" ? repoConfigPath(target.root) : userConfigPath(env);
+    target.scope === "repo"
+      ? repoConfigPath(target.root, env)
+      : userConfigPath(env);
   const current = readJsonObject(path);
   if (!current.ok) return current;
   const next = { ...current.value, strength };

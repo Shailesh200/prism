@@ -426,7 +426,7 @@ describe("prism-hook", () => {
     expect(lastEvent(home)).toMatchObject({ reason: "strength lite" });
   });
 
-  it("STR-4 the repository's .prism/config.json overrides ~/.prism/config.json", () => {
+  it("STR-4 the repository config (~/.prism/workspaces/<key>/config.json) overrides ~/.prism/config.json", () => {
     const { home, cwd } = layout({
       orientation: "Prism · demo: a library.",
       offLimits: [],
@@ -437,15 +437,72 @@ describe("prism-hook", () => {
       join(home, "config.json"),
       JSON.stringify({ strength: "off" }),
     );
+    // A `.prism/config.json` inside the repository is not read any more.
     mkdirSync(join(cwd, ".prism"), { recursive: true });
     writeFileSync(
       join(cwd, ".prism", "config.json"),
+      JSON.stringify({ strength: "off" }),
+    );
+    writeFileSync(
+      join(home, "workspaces", workspaceHash(cwd), "config.json"),
       JSON.stringify({ strength: "full" }),
     );
     const context = run("session", home, { cwd }).hookSpecificOutput
       ?.additionalContext;
     expect(context?.startsWith(rules)).toBe(true);
     expect(context).toContain("a library");
+  });
+
+  it("M-104 session start: one line when prism.setup.json is new or changed since apply", () => {
+    const { home, cwd } = layout({
+      orientation: "Prism · demo: a library.",
+      offLimits: [],
+      needsSignOff: [],
+      hookArmed: false,
+    });
+    const out = () =>
+      (
+        run("session", home, { cwd, session_id: "s1" }) as {
+          systemMessage?: string;
+        }
+      ).systemMessage ?? "";
+    expect(out()).not.toContain("Prism setup");
+    const text = '{"version":1}\n';
+    writeFileSync(join(cwd, "prism.setup.json"), text);
+    expect(out()).toContain(
+      "This repo has a Prism setup — run `/prism-setup apply`",
+    );
+    writeFileSync(
+      join(home, "workspaces", workspaceHash(cwd), "setup-state.json"),
+      JSON.stringify({
+        fileHash: createHash("sha256").update(text).digest("hex"),
+      }),
+    );
+    expect(out()).not.toContain("Prism setup");
+    writeFileSync(join(cwd, "prism.setup.json"), '{"version":1,"hosts":[]}\n');
+    expect(out()).toContain("Prism setup");
+  });
+
+  it("M-104 session start names the last session's handoff, never its own", () => {
+    const { home, cwd } = layout({
+      orientation: "Prism · demo: a library.",
+      offLimits: [],
+      needsSignOff: [],
+      hookArmed: false,
+    });
+    const dir = join(home, "workspaces", workspaceHash(cwd), "handoff");
+    mkdirSync(dir, { recursive: true });
+    writeFileSync(
+      join(dir, "old.md"),
+      "# Prism handoff\n\n## Last verdict\n\nSHIP (receipt abc)\n",
+    );
+    const context = (id: string) =>
+      run("session", home, { cwd, session_id: id }).hookSpecificOutput
+        ?.additionalContext ?? "";
+    expect(context("new")).toContain(
+      `Prism handoff from the last session (SHIP (receipt abc)): read ${join(dir, "old.md")}`,
+    );
+    expect(context("old")).not.toContain("Prism handoff");
   });
 
   it("R2 sends the start block once: a resumed session gets nothing, a compacted one gets it again", () => {
@@ -1356,7 +1413,7 @@ describe("session hook upgrades an old Prism hook config (round 4)", () => {
 
     const first = session(home, userHome, cwd);
     expect(first.systemMessage).toMatch(
-      /^Prism updated its Claude Code hooks to 2\.0\.0 \(backup .*settings\.json\.prism-backup-2\.0\.0-pre\)/,
+      /^Prism updated its Claude Code hooks to 2\.1\.0 \(backup .*settings\.json\.prism-backup-2\.0\.0-pre\)/,
     );
     const after = JSON.parse(readFileSync(path, "utf8"));
     expect(after.model).toBe("x");

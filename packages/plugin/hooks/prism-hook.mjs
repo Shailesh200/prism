@@ -27,6 +27,7 @@ import {
   mkdirSync,
   openSync,
   readFileSync,
+  readdirSync,
   realpathSync,
   renameSync,
   rmSync,
@@ -61,7 +62,8 @@ if (process.env.PRISM_HOOKS === "0") {
 /**
  * How much Prism does (plan P5): `full` (default), `lite` (session rules and
  * the stop receipt only) or `off` (hooks say nothing). Set with
- * `prism strength`; a repository's `.prism/config.json` overrides
+ * `prism strength`; the repository config
+ * (`~/.prism/workspaces/<key>/config.json`) overrides
  * `~/.prism/config.json`.
  */
 const STRENGTHS = ["full", "lite", "off"];
@@ -82,7 +84,7 @@ function strengthIn(path) {
 }
 function readStrength(root) {
   return (
-    strengthIn(join(root, ".prism", "config.json")) ??
+    strengthIn(join(home(), "workspaces", workspaceKey(root), "config.json")) ??
     strengthIn(join(home(), "config.json")) ??
     "full"
   );
@@ -1545,6 +1547,110 @@ function isLiteSession() {
 }
 
 /**
+ * M-104: the repository's `prism.setup.json` is new or changed since the
+ * last `prism setup apply` in this checkout (mirrors core `setupStatus`).
+ */
+function setupNotice() {
+  const text = readFileOrNull(join(cwd, "prism.setup.json"));
+  if (text === null) return null;
+  let applied = null;
+  try {
+    const state = readFileOrNull(
+      join(home(), "workspaces", workspaceKey(cwd), "setup-state.json"),
+    );
+    applied = state === null ? null : JSON.parse(state)?.fileHash;
+  } catch {
+    applied = null; // unreadable state: treat as not applied
+  }
+  const hash = createHash("sha256").update(text).digest("hex");
+  return applied === hash
+    ? null
+    : "This repo has a Prism setup — run `/prism-setup apply`";
+}
+
+/** Mirrors core `handoff.ts` file names. */
+function handoffFile(id) {
+  return `${(id || "session").replace(/[^A-Za-z0-9_-]/g, "_").slice(0, 80) || "session"}.md`;
+}
+
+/** M-104: one line naming the newest handoff another session left here. */
+function handoffLine() {
+  const dir = join(home(), "workspaces", workspaceKey(cwd), "handoff");
+  const own =
+    typeof input.session_id === "string" ? handoffFile(input.session_id) : "";
+  let newest = null;
+  try {
+    for (const name of readdirSync(dir)) {
+      if (!name.endsWith(".md") || name === own) continue;
+      const mtime = statSync(join(dir, name)).mtimeMs;
+      if (!newest || mtime > newest.mtime)
+        newest = { path: join(dir, name), mtime };
+    }
+  } catch (error) {
+    if (error?.code !== "ENOENT")
+      recordEvent({
+        event: "hook.handoff",
+        outcome: "degraded",
+        reason: message(error),
+        workspace: cwd,
+      });
+    return null;
+  }
+  if (!newest) return null;
+  const lines = (readFileOrNull(newest.path) ?? "").split("\n");
+  const verdict = lines[lines.indexOf("## Last verdict") + 2] ?? "";
+  return `Prism handoff from the last session${verdict ? ` (${verdict})` : ""}: read ${newest.path}`;
+}
+
+/** M-104 D2: tell the daemon this session edited `rel` (parallel agents). */
+async function claimEdit(rel) {
+  const id = typeof input.session_id === "string" ? input.session_id : "";
+  if (!id) return;
+  const record = await liveDaemon();
+  if (!record) return;
+  await daemonPost(
+    record,
+    "/v1/claims",
+    { root: cwd, sessionId: id, edited: [rel] },
+    300,
+  );
+}
+
+/**
+ * PreCompact (M-104 D3): write the handoff note before the host compacts,
+ * through the daemon, or `prism-mcp --hook handoff` when it is off.
+ */
+async function writeHandoff() {
+  const id = typeof input.session_id === "string" ? input.session_id : "";
+  const record = await liveDaemon();
+  if (record) {
+    const answer = await daemonPost(
+      record,
+      "/v1/handoff",
+      { root: cwd, ...(id ? { sessionId: id } : {}) },
+      5000,
+    );
+    if (answer?.ok) return emit({}, "handoff (daemon)");
+  }
+  const bin = resolveBin();
+  if (!bin) {
+    missingBin();
+    return emit({}, "no binary for the handoff", "error");
+  }
+  const [cmd, args] = binCommand(bin, ["--hook", "handoff"]);
+  const child = spawnSync(cmd, args, {
+    cwd,
+    input: JSON.stringify(input),
+    encoding: "utf8",
+    timeout: 8000,
+    env: process.env,
+  });
+  return child.status === 0
+    ? emit({}, "handoff")
+    : emit({}, "handoff did not run", "degraded");
+}
+
+/**
  * "Prism X.Y.Z available" once per version (M-102 §B5), from the cache the
  * MCP server keeps (`~/.prism/update.json`): a hook never goes to the
  * network. The installed version is the install record's; a local build
@@ -1606,7 +1712,10 @@ if (strength === "off") {
     ...(await refreshHookConfig()),
     ...(await updateNoticeLines()),
   ];
+  const setup = setupNotice();
+  if (setup) notice.push(setup);
   const shown = notice.length > 0 ? { systemMessage: notice.join("\n") } : {};
+  const last = handoffLine();
   // Stable first (plan P16): the fixed ruleset, then the repository part.
   // Claude Code already shows the MCP server's instructions, which embed the
   // ruleset; sending it here too would put it in context twice (token fix 3).
@@ -1621,6 +1730,7 @@ if (strength === "off") {
         strength === "full" && snap
           ? `${snap.orientation}\n${receiptLine()}`
           : "",
+        last ?? "",
       ]
         .filter(Boolean)
         .join("\n\n");
@@ -1648,12 +1758,16 @@ if (strength === "off") {
   await stop();
 } else if (event === "stop-wait") {
   await stopWait();
+} else if (event === "handoff") {
+  await writeHandoff();
 } else if (strength === "lite") {
   emit({}, "strength lite", "skipped");
 } else if (event === "before-edit") {
   if (!snap) emit({}, missingReason, "skipped");
   else beforeEdit(snap);
 } else if (event === "after-edit") {
+  const rel = editedPath();
+  if (rel) await claimEdit(rel);
   if (!snap) emit({}, missingReason, "skipped");
   else afterEdit(snap);
 } else if (event === "prompt") {
