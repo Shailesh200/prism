@@ -1,4 +1,9 @@
-import { mkdtemp } from "node:fs/promises";
+import { mkdir, mkdtemp, writeFile } from "node:fs/promises";
+import {
+  createAnalyzerHost,
+  createNoopPlugin,
+  createTypescriptPlugin,
+} from "@repo-prism/analyzer";
 import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
@@ -106,5 +111,36 @@ describe("runIndexJob", () => {
     await runIndexJob(fixtureRoot, { cacheDbPath, maxAnalyzeFiles: 1 });
     const full = await runIndexJob(fixtureRoot, { cacheDbPath });
     expect(full.ok && full.value.cache).toMatchObject({ filesAnalyzed: 0 });
+  });
+
+  it("M-101: a long parse gives the event loop a turn, so a daemon still answers", async () => {
+    const root = await mkdtemp(join(tmpdir(), "prism-yield-"));
+    await mkdir(join(root, "src"));
+    for (let i = 0; i < 30; i += 1)
+      await writeFile(join(root, "src", `f${i}.ts`), `export const v${i} = ${i};\n`);
+    const real = createAnalyzerHost({
+      plugins: [createTypescriptPlugin(), createNoopPlugin()],
+    });
+    // 30 ms of synchronous CPU per file: 900 ms of parsing in all.
+    const analyzer = {
+      ...real,
+      analyzeFile: (path: string) => {
+        const until = performance.now() + 30;
+        while (performance.now() < until);
+        return real.analyzeFile(path);
+      },
+    };
+    let last = performance.now();
+    let worstGap = 0;
+    const tick = setInterval(() => {
+      const now = performance.now();
+      worstGap = Math.max(worstGap, now - last);
+      last = now;
+    }, 5);
+    const result = await runIndexJob(root, { analyzer, cache: false });
+    clearInterval(tick);
+    expect(result.ok).toBe(true);
+    // Without the yield the timer starves for the whole 900 ms.
+    expect(worstGap).toBeLessThan(300);
   });
 });
