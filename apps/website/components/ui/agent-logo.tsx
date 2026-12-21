@@ -3,11 +3,30 @@ import type { AgentSlug } from "@/lib/agents";
 /**
  * Each agent's own mark, inline so it takes the theme colour. Paths from
  * Simple Icons (CC0; Claude, Cursor, OpenAI for Codex) and opencode.ai's
- * favicon. The marks belong to their owners.
+ * favicon. The marks belong to their owners. Agents added in M-107 get a
+ * plain monogram instead of their artwork.
  */
-const MARKS: Record<
-  AgentSlug,
-  { name: string; box: string; color?: string; d: string; inner?: string }
+const MONOGRAMS: Partial<Record<AgentSlug, { name: string; letters: string }>> =
+  {
+    "gemini-cli": { name: "Gemini CLI", letters: "G" },
+    "qwen-code": { name: "Qwen Code", letters: "Q" },
+    windsurf: { name: "Windsurf", letters: "W" },
+    kiro: { name: "Kiro", letters: "K" },
+    "copilot-cli": { name: "GitHub Copilot CLI", letters: "CP" },
+    vscode: { name: "Copilot in VS Code", letters: "VS" },
+    cline: { name: "Cline", letters: "CL" },
+    amp: { name: "Amp", letters: "A" },
+    "factory-droid": { name: "Factory Droid", letters: "FD" },
+    zed: { name: "Zed", letters: "Z" },
+    "kilo-code": { name: "Kilo Code", letters: "KC" },
+    goose: { name: "Goose", letters: "Go" },
+  };
+
+const MARKS: Partial<
+  Record<
+    AgentSlug,
+    { name: string; box: string; color?: string; d: string; inner?: string }
+  >
 > = {
   "claude-code": {
     name: "Claude Code",
@@ -43,7 +62,46 @@ export function AgentLogo({
   size?: number;
   label?: boolean;
 }) {
-  const m = MARKS[slug];
+  const mono = MONOGRAMS[slug];
+  if (mono) {
+    const a11y = label
+      ? { role: "img", "aria-label": `${mono.name} logo` }
+      : { "aria-hidden": true };
+    return (
+      <svg
+        className="alogo"
+        viewBox="0 0 24 24"
+        width={size}
+        height={size}
+        {...a11y}
+      >
+        {label && <title>{`${mono.name} logo`}</title>}
+        <rect
+          x="1"
+          y="1"
+          width="22"
+          height="22"
+          rx="6"
+          fill="none"
+          stroke="currentColor"
+          strokeWidth="1.6"
+        />
+        <text
+          x="12"
+          y="12"
+          dy="0.35em"
+          textAnchor="middle"
+          fontSize={mono.letters.length > 1 ? 9 : 12}
+          fontWeight="700"
+          fontFamily="ui-sans-serif, system-ui, sans-serif"
+          fill="currentColor"
+        >
+          {mono.letters}
+        </text>
+      </svg>
+    );
+  }
+  const m = MARKS[slug]!;
   return (
     <svg
       className="alogo"

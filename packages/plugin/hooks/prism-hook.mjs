@@ -47,6 +47,9 @@ import { NON_ENGLISH_NOTE, classifyPrompt } from "./classify-prompt.mjs";
 
 const here = dirname(fileURLToPath(import.meta.url));
 const event = process.argv[2] ?? "";
+// `prism install cursor` runs `prism-hook.mjs session cursor`: Cursor's
+// hooks.json reads `additional_context`, not Claude's hookSpecificOutput.
+const cursorHost = process.argv[3] === "cursor";
 const started = Date.now();
 
 // One off switch: PRISM_HOOKS=0. The hook says nothing and does not check.
@@ -211,7 +214,9 @@ let cwdSource = "process.cwd";
  */
 function receiptLine() {
   const noStopHook =
-    stringList(input.workspace_roots).length > 0 || input.host === "opencode";
+    cursorHost ||
+    stringList(input.workspace_roots).length > 0 ||
+    input.host === "opencode";
   return noStopHook
     ? "No stop hook shows Prism's receipt here: before you say done after an edit, call receipt and report its verdict in one line."
     : "When you stop, Prism runs the checks this change reaches and prints a receipt.";
@@ -352,7 +357,12 @@ function log(said, outcome = "ok") {
 
 function emit(payload, said, outcome = "ok") {
   log(said, outcome);
-  process.stdout.write(JSON.stringify(payload));
+  const context = payload.hookSpecificOutput?.additionalContext;
+  process.stdout.write(
+    JSON.stringify(
+      cursorHost ? (context ? { additional_context: context } : {}) : payload,
+    ),
+  );
 }
 
 function relPath(file) {
@@ -1141,7 +1151,7 @@ function recordSession() {
  */
 async function refreshHookConfig() {
   const flag = process.env.PRISM_HOOK_REFRESH;
-  if (flag === "0" || input.host === "opencode") return [];
+  if (flag === "0" || input.host === "opencode" || cursorHost) return [];
   if (flag !== "1" && (process.env.VITEST || process.env.BUN_TEST)) return [];
   let config;
   try {
