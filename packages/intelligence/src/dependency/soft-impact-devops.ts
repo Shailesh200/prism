@@ -91,11 +91,7 @@ export function helmChartRoot(
 }
 
 /** `build` / `env_file` / bind volumes / `extends.file` / config files. */
-export function parseCompose(
-  path: string,
-  source: string,
-  sink: Sink,
-): void {
+export function parseCompose(path: string, source: string, sink: Sink): void {
   const dir = dirnamePosix(path);
   const doc = record(yamlOf(source));
   const base = basenameOf(path);
@@ -116,7 +112,12 @@ export function parseCompose(
       const dockerfile = strings(record(build).dockerfile)[0] ?? "Dockerfile";
       const target = ctx === null ? null : repoPath(ctx, dockerfile);
       if (target !== null && sink.pathSet.has(target))
-        link(sink, path, [target], edge("compose build", `services.${name}.build`));
+        link(
+          sink,
+          path,
+          [target],
+          edge("compose build", `services.${name}.build`),
+        );
     }
     const envFiles = [
       ...strings(svc.env_file),
@@ -127,7 +128,12 @@ export function parseCompose(
     for (const file of envFiles) {
       const target = repoPath(dir, file);
       if (target !== null && sink.pathSet.has(target))
-        link(sink, path, [target], edge("compose env_file", `services.${name}.env_file`));
+        link(
+          sink,
+          path,
+          [target],
+          edge("compose env_file", `services.${name}.env_file`),
+        );
     }
     for (const volume of Array.isArray(svc.volumes) ? svc.volumes : []) {
       const src =
@@ -138,19 +144,34 @@ export function parseCompose(
       if (!src || !/^[./]/.test(src)) continue;
       const target = repoPath(dir, src);
       if (target !== null)
-        link(sink, path, filesAt(sink, target), edge("compose bind mount", `services.${name}.volumes`));
+        link(
+          sink,
+          path,
+          filesAt(sink, target),
+          edge("compose bind mount", `services.${name}.volumes`),
+        );
     }
     const extendsFile = strings(record(svc.extends).file)[0];
     const ext = extendsFile ? repoPath(dir, extendsFile) : null;
     if (ext !== null && sink.pathSet.has(ext))
-      link(sink, path, [ext], edge("compose extends", `services.${name}.extends`));
+      link(
+        sink,
+        path,
+        [ext],
+        edge("compose extends", `services.${name}.extends`),
+      );
   }
   for (const section of ["configs", "secrets"] as const) {
     for (const [name, raw] of Object.entries(record(doc[section]))) {
       const file = strings(record(raw).file)[0];
       const target = file ? repoPath(dir, file) : null;
       if (target !== null && sink.pathSet.has(target))
-        link(sink, path, [target], edge(`compose ${section}`, `${section}.${name}`));
+        link(
+          sink,
+          path,
+          [target],
+          edge(`compose ${section}`, `${section}.${name}`),
+        );
     }
   }
 }
@@ -333,13 +354,17 @@ const STYLE_IMPORT = /@(import|use|forward)\s+(?:url\(\s*)?["']([^"']+)["']/g;
 const STYLE_EXTS = [".scss", ".sass", ".css", ".less", ".pcss"];
 
 /** Sass/Less/CSS resolution: as written, with extension, `_partial`, `_index`. */
-function resolveStyle(base: string, pathSet: ReadonlySet<string>): string | null {
+function resolveStyle(
+  base: string,
+  pathSet: ReadonlySet<string>,
+): string | null {
   const dir = dirnamePosix(base);
   const name = basenameOf(base);
   const stems = [base, posix.join(dir || ".", `_${name}`)];
   for (const stem of stems) {
     if (pathSet.has(stem)) return stem;
-    for (const ext of STYLE_EXTS) if (pathSet.has(`${stem}${ext}`)) return `${stem}${ext}`;
+    for (const ext of STYLE_EXTS)
+      if (pathSet.has(`${stem}${ext}`)) return `${stem}${ext}`;
   }
   for (const index of ["_index", "index"])
     for (const ext of STYLE_EXTS) {

@@ -84,9 +84,9 @@ describe("SFC plugin (M-109)", () => {
   });
 
   it("Astro frontmatter is TypeScript; Svelte module + instance scripts both parse", () => {
-    expect(maskSfc("p.astro", "---\nconst a: number = 1;\n---\n<h1/>").lang).toBe(
-      "ts",
-    );
+    expect(
+      maskSfc("p.astro", "---\nconst a: number = 1;\n---\n<h1/>").lang,
+    ).toBe("ts");
     const svelte =
       '<script context="module">export const x = 1;</script>\n<script>let y = 2;</script>\n<p>{y}</p>';
     const { masked } = maskSfc("W.svelte", svelte);
@@ -123,9 +123,10 @@ describe("text fallback (M-109)", () => {
 
   it("Ruby, C and shell path imports become ./ specifiers", () => {
     expect(
-      scanText("a.rb", "require_relative 'lib/x'\nrequire 'json'\n").imports.map(
-        (i) => i.source,
-      ),
+      scanText(
+        "a.rb",
+        "require_relative 'lib/x'\nrequire 'json'\n",
+      ).imports.map((i) => i.source),
     ).toEqual(["./lib/x.rb", "json"]);
     expect(
       scanText("a.c", '#include "util.h"\n#include <stdio.h>\n').imports.map(
@@ -145,9 +146,9 @@ describe("DevOps symbols (M-109)", () => {
   it("Dockerfile stages, Terraform blocks, compose services, jobs, k8s resources", () => {
     const names = (path: string, text: string) =>
       devopsSymbols(path, text).map((s) => `${s.kind}:${s.name}`);
-    expect(names("Dockerfile", "FROM a AS build\nFROM b\nFROM c AS run\n")).toEqual(
-      ["stage:build", "stage:run"],
-    );
+    expect(
+      names("Dockerfile", "FROM a AS build\nFROM b\nFROM c AS run\n"),
+    ).toEqual(["stage:build", "stage:run"]);
     expect(
       names(
         "main.tf",
@@ -174,7 +175,10 @@ describe("DevOps symbols (M-109)", () => {
       ),
     ).toEqual(["job:test", "job:lint"]);
     expect(
-      names(".gitlab-ci.yml", "stages: [a]\n.tpl:\n  x: 1\nunit:\n  script: x\n"),
+      names(
+        ".gitlab-ci.yml",
+        "stages: [a]\n.tpl:\n  x: 1\nunit:\n  script: x\n",
+      ),
     ).toEqual(["job:unit"]);
     expect(
       names(

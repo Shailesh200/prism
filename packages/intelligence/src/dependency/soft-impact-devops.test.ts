@@ -86,7 +86,10 @@ describe("DevOps soft edges (M-109)", () => {
 
   it("CI: local actions, run scripts by bare name, GitLab local includes", () => {
     expect(
-      reasons(".github/workflows/deploy.yml", ".github/actions/setup/action.yml"),
+      reasons(
+        ".github/workflows/deploy.yml",
+        ".github/actions/setup/action.yml",
+      ),
     ).toContain("CI uses local action");
     expect(
       reasons(".github/workflows/deploy.yml", "scripts/deploy.sh"),

@@ -121,7 +121,8 @@ export class PluginRegistry {
     const slash = Math.max(path.lastIndexOf("/"), path.lastIndexOf("\\"));
     const base = slash >= 0 ? path.slice(slash + 1) : path;
     const dot = base.lastIndexOf(".");
-    const owner = dot > 0 ? this.resolveByExtension(base.slice(dot)) : undefined;
+    const owner =
+      dot > 0 ? this.resolveByExtension(base.slice(dot)) : undefined;
     return owner ?? this.fallbacks.find((plugin) => plugin.detect({ path }));
   }
 

@@ -1083,7 +1083,9 @@ export const SetupReportSchema = z.object({
   packageManager: z.string().optional(),
   testRunners: z.array(z.string()),
   frameworks: z.array(z.string()),
-  checks: z.array(z.object({ name: z.string().min(1), command: z.string().min(1) })),
+  checks: z.array(
+    z.object({ name: z.string().min(1), command: z.string().min(1) }),
+  ),
   missingChecks: z.array(
     z.object({ name: z.string().min(1), reason: z.string().min(1) }),
   ),

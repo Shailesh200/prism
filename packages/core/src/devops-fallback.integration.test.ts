@@ -94,6 +94,20 @@ describe("M-109 DevOps, SFC and text fallback through Core", () => {
     ).toContain("styles/main.scss");
   });
 
+  it("the setup report names each language with its parse confidence (F4)", async () => {
+    const setup = await ws.getSetupReport();
+    if (!setup.ok) throw new Error(setup.error.message);
+    const byLanguage = new Map(
+      setup.value.languages.map((l) => [l.language, l.confidence]),
+    );
+    expect(byLanguage.get("Vue")).toBe("parsed");
+    expect(byLanguage.get("Terraform")).toBe("parsed");
+    expect(byLanguage.get("Python")).toBe("text");
+    expect(byLanguage.get("Shell")).toBe("text");
+    // No scripts in the fixture's package.json: said, not invented.
+    expect(setup.value.missingChecks.map((c) => c.name)).toContain("test");
+  });
+
   it("graph find reports DevOps symbols and the confidence of their files", async () => {
     const tf = await ws.graph({ mode: "find", name: "module.net" });
     if (!tf.ok) throw new Error(tf.error.message);

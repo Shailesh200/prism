@@ -81,7 +81,10 @@ function relativeSpecifier(raw: string, path: string, re: number): string {
   }
   if (re === 3 || re === 4 || re === 7) {
     // Shell `$(dirname "$0")/x`, `$DIR/x`, `${BASH_SOURCE%/*}/x` → `./x`.
-    const cleaned = raw.replace(/["']/g, "").trim().replace(/^(?:\$\([^)]*\)|\$\{[^}]*\}|\$\w+)\/?/, "");
+    const cleaned = raw
+      .replace(/["']/g, "")
+      .trim()
+      .replace(/^(?:\$\([^)]*\)|\$\{[^}]*\}|\$\w+)\/?/, "");
     if (/^[\w./-]+$/.test(cleaned) && !cleaned.startsWith("/")) {
       const rel = cleaned.startsWith(".") ? cleaned : `./${cleaned}`;
       return re === 3 ? withExt(rel) : rel;
@@ -107,7 +110,8 @@ export function scanText(path: string, content: string): TextAst {
     if (goBlock) {
       if (/^\s*\)/.test(line)) goBlock = false;
       const spec = /^\s*(?:[\w.]+\s+)?"([^"]+)"/.exec(line)?.[1];
-      if (spec) imports.push({ source: spec, specifiers: [], start, end: offset - 1 });
+      if (spec)
+        imports.push({ source: spec, specifiers: [], start, end: offset - 1 });
       continue;
     }
     if (/^\s*import\s*\($/.test(line)) {
@@ -119,13 +123,23 @@ export function scanText(path: string, content: string): TextAst {
     if (def) {
       const kind = KIND[def[1]!] ?? def[1]!;
       const at = start + line.indexOf(def[2]!, def.index + def[1]!.length);
-      symbols.push({ name: def[2]!, kind, start: at, end: at + def[2]!.length });
+      symbols.push({
+        name: def[2]!,
+        kind,
+        start: at,
+        end: at + def[2]!.length,
+      });
       continue;
     }
     const fnName = fn ? (fn[1] ?? fn[2]!) : null;
     if (fnName && !/^(?:if|for|while|case|then|do|else)$/.test(fnName)) {
       const at = start + line.indexOf(fnName);
-      symbols.push({ name: fnName, kind: "function", start: at, end: at + fnName.length });
+      symbols.push({
+        name: fnName,
+        kind: "function",
+        start: at,
+        end: at + fnName.length,
+      });
       continue;
     }
     for (let i = 0; i < IMPORTS.length; i++) {

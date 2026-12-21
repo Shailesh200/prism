@@ -7,10 +7,7 @@ import {
   prismError,
 } from "@repo-prism/shared";
 import { ANALYZER_SPI_VERSION } from "./spi-version.js";
-import {
-  createTypescriptPlugin,
-  parseOxcSource,
-} from "./typescript-plugin.js";
+import { createTypescriptPlugin, parseOxcSource } from "./typescript-plugin.js";
 import type { LanguagePlugin, ParseResult } from "./types.js";
 
 export const SFC_PLUGIN_ID = "sfc" as const;

@@ -104,7 +104,10 @@ const GITLAB_RESERVED = new Set([
  * indent level), not parsed; nested or generated blocks are missed. Upgrade
  * to a grammar if symbols inside modules are needed.
  */
-export function devopsSymbols(path: string, content: string): ExtractedSymbol[] {
+export function devopsSymbols(
+  path: string,
+  content: string,
+): ExtractedSymbol[] {
   const lines = linesOf(content);
   const out: ExtractedSymbol[] = [];
   switch (devopsKindOf(path)) {
@@ -138,7 +141,11 @@ export function devopsSymbols(path: string, content: string): ExtractedSymbol[] 
         );
         if (block) {
           const prefix =
-            block[1] === "module" ? "module." : block[1] === "variable" ? "var." : "";
+            block[1] === "module"
+              ? "module."
+              : block[1] === "variable"
+                ? "var."
+                : "";
           out.push(symbolAt(line, `${prefix}${block[2]}`, block[1]!, block[2]));
         }
       }
@@ -151,7 +158,8 @@ export function devopsSymbols(path: string, content: string): ExtractedSymbol[] 
     case "gitlab":
       for (const line of lines) {
         const m = /^([\w][\w .-]*?)\s*:/.exec(line.text);
-        if (m && !GITLAB_RESERVED.has(m[1]!)) out.push(symbolAt(line, m[1]!, "job"));
+        if (m && !GITLAB_RESERVED.has(m[1]!))
+          out.push(symbolAt(line, m[1]!, "job"));
       }
       return out;
     case "values":
@@ -173,7 +181,9 @@ export function devopsSymbols(path: string, content: string): ExtractedSymbol[] 
         const k = /^kind\s*:\s*([\w]+)/.exec(line.text);
         if (k) kind = line;
         if (/^\S/.test(line.text)) inMeta = /^metadata\s*:/.test(line.text);
-        const n = inMeta ? /^\s+name\s*:\s*["']?([^\s"'#{}]+)/.exec(line.text) : null;
+        const n = inMeta
+          ? /^\s+name\s*:\s*["']?([^\s"'#{}]+)/.exec(line.text)
+          : null;
         if (n && kind) {
           const kindName = /^kind\s*:\s*([\w]+)/.exec(kind.text)![1]!;
           out.push(symbolAt(line, `${kindName}/${n[1]}`, "resource", n[1]));

@@ -1387,7 +1387,11 @@ export function createWorkspace(options: {
       for (const f of gate.value.files) {
         if (f.status !== "analyzed") continue;
         const language = languageLabelOf(f.path);
-        const row = counts.get(language) ?? { files: 0, text: 0, sample: f.path };
+        const row = counts.get(language) ?? {
+          files: 0,
+          text: 0,
+          sample: f.path,
+        };
         row.files += 1;
         if (parseConfidenceOf(f.pluginId) === "text") row.text += 1;
         counts.set(language, row);
@@ -1408,11 +1412,14 @@ export function createWorkspace(options: {
           .map(([language, row]) => ({
             language,
             files: row.files,
-            confidence:
-              row.text > 0 ? ("text" as const) : ("parsed" as const),
+            confidence: row.text > 0 ? ("text" as const) : ("parsed" as const),
           }))
-          .sort((a, b) => b.files - a.files || a.language.localeCompare(b.language)),
-        ...(dna.value.packageManager ? { packageManager: dna.value.packageManager } : {}),
+          .sort(
+            (a, b) => b.files - a.files || a.language.localeCompare(b.language),
+          ),
+        ...(dna.value.packageManager
+          ? { packageManager: dna.value.packageManager }
+          : {}),
         testRunners: dna.value.testRunners,
         frameworks: dna.value.frameworks,
         checks: [
@@ -1431,7 +1438,10 @@ export function createWorkspace(options: {
         missingChecks: [
           ...plan.absent,
           ...stacks.flatMap((g) =>
-            g.skipped.map((c) => ({ name: `${g.stack} ${c.name}`, reason: c.reason })),
+            g.skipped.map((c) => ({
+              name: `${g.stack} ${c.name}`,
+              reason: c.reason,
+            })),
           ),
         ],
       });
@@ -1861,7 +1871,7 @@ export function createWorkspace(options: {
             path: topFrame.path!,
           }
         : { kind: "file" as const, id: topFrame.path! };
-      const supported = ensureSupported(target);
+      const supported = ensureImpact();
       const blast = supported.ok
         ? computeBlastRadius(
             target,
