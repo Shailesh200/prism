@@ -116,6 +116,14 @@ export const SessionValueSchema = z.object({
 });
 export type SessionValue = z.infer<typeof SessionValueSchema>;
 
+/** One changed line range of a file, 1-based and inclusive (M-105). */
+export const ReceiptRangeSchema = z.object({
+  path: z.string().min(1),
+  start: z.number().int().positive(),
+  end: z.number().int().positive(),
+});
+export type ReceiptRange = z.infer<typeof ReceiptRangeSchema>;
+
 export const ChangeReceiptSchema = z.object({
   /** Stable id: the same session and the same diff give the same id (R-C3). */
   id: z.string().min(1),
@@ -136,7 +144,14 @@ export const ChangeReceiptSchema = z.object({
     totalFiles: z.number().int().nonnegative(),
     dependents: z.number().int().nonnegative(),
     truncated: z.boolean(),
+    /**
+     * Changed line ranges (new side of the diff against `head`) per file, so
+     * a later revert or fix on those lines can be matched (M-105).
+     */
+    ranges: z.array(ReceiptRangeSchema).optional(),
   }),
+  /** HEAD when the receipt was taken (M-105). */
+  head: z.string().min(1).optional(),
   checks: z.array(ReceiptCheckSchema),
   /** How the test step was chosen (see `@repo-prism/checks`). */
   testMode: z.enum(["scoped", "full-script", "none", "skipped"]),

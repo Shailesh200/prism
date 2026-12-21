@@ -322,6 +322,19 @@ prism receipts --last
 prism receipts show 1 --as markdown > receipt.md
 ```
 
+### `prism review-comments <action> <file>`
+
+Import exported pull-request review comments and keep repeated ones as lens facts
+
+| Argument | Meaning |
+|---|---|
+| `<action>` | import |
+| `<file>` | JSON from gh api repos/{owner}/{repo}/pulls/{n}/comments (Prism makes no network call) |
+
+```bash
+prism review-comments import comments.json
+```
+
 ### `prism lens [action] [target]`
 
 List, show, add or remove review lenses (shared by every repository), or overrule a lens check
@@ -354,6 +367,31 @@ prism lens add perf --role "Checks hot paths" --focus "No new N+1" --checklist "
 
 ```bash
 prism lens override dev --check reuse_missed --path src/utils/formatDueDate.ts --note "intentionally differs"
+```
+
+### `prism mode [mode] [guideline...]`
+
+Set the agent session's sticky mode: dev (write code), qa (test first, then bugs), architect (plan), or off
+
+| Argument | Meaning |
+|---|---|
+| `[mode]` | dev, qa, architect or off; omit to show the mode |
+| `[guideline...]` | A one-off rule for this session |
+
+| Option | Meaning |
+|---|---|
+| `--session <id>` | The agent session to set (default: the one active last in this repository) |
+
+```bash
+prism mode qa
+```
+
+```bash
+prism mode architect keep the public API
+```
+
+```bash
+prism mode off
 ```
 
 ## Inspect structure
@@ -466,6 +504,26 @@ prism habit add "start my day" --step "github: list my open PRs and review reque
 
 ```bash
 prism habit show "start my day"
+```
+
+### `prism guideline <text-or-path...>`
+
+Save a rule this repository follows (text, or a file that holds it) for reviews to check
+
+| Argument | Meaning |
+|---|---|
+| `<text-or-path...>` | The rule, or a repo path |
+
+| Option | Meaning |
+|---|---|
+| `--mode <mode>` | Only for this mode: dev, qa or architect (repeatable) |
+
+```bash
+prism guideline "money is integer cents"
+```
+
+```bash
+prism guideline docs/STYLE.md --mode dev
 ```
 
 ### `prism remember <note...>`
@@ -587,6 +645,47 @@ prism stats
 
 ```bash
 prism stats --since 1d
+```
+
+### `prism tools [action] [names...]`
+
+List the MCP tools, see which this repo has not used in 30 days, and turn tools off or on
+
+| Argument | Meaning |
+|---|---|
+| `[action]` | list (default), disable, or enable |
+| `[names...]` | disable/enable: tool names |
+
+```bash
+prism tools
+```
+
+```bash
+prism tools disable knowledge_graph
+```
+
+```bash
+prism tools enable knowledge_graph
+```
+
+### `prism bench <suite>`
+
+Measure your AI setup against a baseline on seeded tasks (costs model tokens; asks first)
+
+| Argument | Meaning |
+|---|---|
+| `<suite>` | setup |
+
+| Option | Meaning |
+|---|---|
+| `--dry-run` | Print the plan and estimate; call no model |
+
+```bash
+prism bench setup --dry-run
+```
+
+```bash
+prism bench setup --yes
 ```
 
 ### `prism data prune`

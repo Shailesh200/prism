@@ -25,7 +25,7 @@ import {
   type SessionOptions,
   type WorkspaceSession,
 } from "./session.js";
-import { registerTools } from "./tool-registry.js";
+import { registerTools, withoutDisabled } from "./tool-registry.js";
 import {
   extraToolsFromEnv,
   loadUserConfigSync,
@@ -183,7 +183,10 @@ export function createPrismMcpServer(
   registerTools(
     server,
     session,
-    selection.tools,
+    withoutDisabled(
+      selection.tools,
+      userConfig.ok ? userConfig.value.disabledTools : [],
+    ),
     () => binding.current(),
     options.env ?? process.env,
     daemon &&

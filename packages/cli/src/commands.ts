@@ -12,6 +12,7 @@ import { graphCommand } from "./commands/graph.js";
 import { habitCommand } from "./commands/habit.js";
 import { strengthCommand } from "./commands/strength.js";
 import { lensCommand } from "./commands/lens.js";
+import { guidelineCommand, modeCommand } from "./commands/mode.js";
 import {
   installCommand,
   uninstallCommand,
@@ -36,6 +37,9 @@ import { overviewCommand } from "./commands/overview.js";
 import { startCommand } from "./commands/start.js";
 import { doctorCommand } from "./commands/doctor.js";
 import { statsCommand } from "./commands/stats.js";
+import { toolsCommand } from "./commands/tools.js";
+import { benchSetupCommand } from "./commands/bench.js";
+import { reviewCommentsCommand } from "./commands/review-comments.js";
 import { indexCommand } from "./commands/index-command.js";
 import {
   cyclesCommand,
@@ -192,6 +196,37 @@ export const COMMANDS: readonly CommandSpec[] = [
       },
     ],
     examples: ["prism stats", "prism stats --since 1d"],
+  },
+  {
+    name: "tools",
+    group: "Diagnostics",
+    summary:
+      "List the MCP tools, see which this repo has not used in 30 days, and turn tools off or on",
+    handler: toolsCommand,
+    arguments: [
+      { syntax: "[action]", description: "list (default), disable, or enable" },
+      { syntax: "[names...]", description: "disable/enable: tool names" },
+    ],
+    examples: [
+      "prism tools",
+      "prism tools disable knowledge_graph",
+      "prism tools enable knowledge_graph",
+    ],
+  },
+  {
+    name: "bench",
+    group: "Diagnostics",
+    summary:
+      "Measure your AI setup against a baseline on seeded tasks (costs model tokens; asks first)",
+    handler: benchSetupCommand,
+    arguments: [{ syntax: "<suite>", description: "setup" }],
+    options: [
+      {
+        flags: "--dry-run",
+        description: "Print the plan and estimate; call no model",
+      },
+    ],
+    examples: ["prism bench setup --dry-run", "prism bench setup --yes"],
   },
   {
     name: "data",
@@ -536,6 +571,22 @@ export const COMMANDS: readonly CommandSpec[] = [
     ],
   },
   {
+    name: "review-comments",
+    group: "Assess a change",
+    summary:
+      "Import exported pull-request review comments and keep repeated ones as lens facts",
+    handler: reviewCommentsCommand,
+    arguments: [
+      { syntax: "<action>", description: "import" },
+      {
+        syntax: "<file>",
+        description:
+          "JSON from gh api repos/{owner}/{repo}/pulls/{n}/comments (Prism makes no network call)",
+      },
+    ],
+    examples: ["prism review-comments import comments.json"],
+  },
+  {
     name: "lens",
     group: "Assess a change",
     summary:
@@ -626,6 +677,56 @@ export const COMMANDS: readonly CommandSpec[] = [
     examples: [
       'prism habit add "start my day" --step "github: list my open PRs and review requests" --step "linear: my in-progress issues" --step "notion: read Daily notes for today" --output standup',
       'prism habit show "start my day"',
+    ],
+  },
+  {
+    name: "mode",
+    group: "Assess a change",
+    summary:
+      "Set the agent session's sticky mode: dev (write code), qa (test first, then bugs), architect (plan), or off",
+    handler: modeCommand,
+    arguments: [
+      {
+        syntax: "[mode]",
+        description: "dev, qa, architect or off; omit to show the mode",
+      },
+      {
+        syntax: "[guideline...]",
+        description: "A one-off rule for this session",
+      },
+    ],
+    options: [
+      {
+        flags: "--session <id>",
+        description:
+          "The agent session to set (default: the one active last in this repository)",
+      },
+    ],
+    examples: [
+      "prism mode qa",
+      "prism mode architect keep the public API",
+      "prism mode off",
+    ],
+  },
+  {
+    name: "guideline",
+    group: "Memory",
+    summary:
+      "Save a rule this repository follows (text, or a file that holds it) for reviews to check",
+    handler: guidelineCommand,
+    arguments: [
+      { syntax: "<text-or-path...>", description: "The rule, or a repo path" },
+    ],
+    options: [
+      {
+        flags: "--mode <mode>",
+        description: "Only for this mode: dev, qa or architect (repeatable)",
+        repeatable: true,
+      },
+    ],
+    examples: [
+      'prism guideline "money is integer cents"',
+      "prism guideline docs/STYLE.md --mode dev",
     ],
   },
   {

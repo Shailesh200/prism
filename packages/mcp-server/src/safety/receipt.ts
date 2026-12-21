@@ -23,7 +23,7 @@ import {
   type VerifyRunner,
   type VerifyStep,
 } from "@repo-prism/checks";
-import type { PrismWorkspace } from "@repo-prism/core";
+import { readDiffRanges, type PrismWorkspace } from "@repo-prism/core";
 import {
   findingsFromReceiptParts,
   isOperationalPath,
@@ -54,6 +54,8 @@ import {
 
 /** Dirty files a receipt looks at; the rest are counted, not analysed. */
 export const RECEIPT_FILE_CAP = 25;
+/** Changed line ranges a receipt keeps (M-105). */
+export const RECEIPT_RANGE_CAP = 500;
 
 /** How long a receipt waits to index a file git sees and the index does not (J-09). */
 const UNSEEN_INDEX_MS = 2_000;
@@ -430,6 +432,8 @@ export async function buildStructuralReceipt(
   });
   const verdict = indexIncomplete ? "not_proven" : decided.verdict;
   const reason = indexIncomplete ? "still_running" : decided.reason;
+  // M-105: the lines this change covered, so a later revert or fix can be matched.
+  const diff = readDiffRanges(root, allTouched.slice(0, RECEIPT_FILE_CAP));
 
   const receipt: ChangeReceipt = {
     id,
@@ -443,7 +447,11 @@ export async function buildStructuralReceipt(
       totalFiles: allTouched.length,
       dependents: dependents.size,
       truncated: allTouched.length > RECEIPT_FILE_CAP,
+      ...(diff && diff.ranges.length > 0
+        ? { ranges: diff.ranges.slice(0, RECEIPT_RANGE_CAP) }
+        : {}),
     },
+    ...(diff ? { head: diff.head } : {}),
     checks: [],
     testMode: files.length === 0 ? "none" : "skipped",
     testFiles: [...selectedTests, ...stackTests],

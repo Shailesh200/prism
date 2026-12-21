@@ -6,6 +6,7 @@
  * parseable file behind.
  */
 
+import { scanOutcomes } from "@repo-prism/core";
 import { ok } from "@repo-prism/shared";
 import { paint, renderFields, renderHeading } from "../output.js";
 import type { CommandHandler } from "../runtime.js";
@@ -21,9 +22,18 @@ export const indexCommand: CommandHandler = async (context) => {
 
   const elapsedMs = Date.now() - started;
   const { stats, warnings, indexedAt, rootPath } = snapshot.value;
+  // M-105: reverts and fixes of changes Prism passed, since the last scan.
+  const learned = await scanOutcomes(rootPath);
 
   return ok({
-    data: { rootPath, indexedAt, stats, warnings, elapsedMs },
+    data: {
+      rootPath,
+      indexedAt,
+      stats,
+      warnings,
+      elapsedMs,
+      pastMisses: learned.misses.length,
+    },
     // Warnings are information, not a finding the user asked to be told about.
     findings: false,
     human({ color, width }) {
@@ -38,6 +48,18 @@ export const indexCommand: CommandHandler = async (context) => {
             ...Object.entries(stats).map(
               ([key, value]) => [key, String(value)] as const,
             ),
+            ...(learned.misses.length > 0
+              ? [
+                  [
+                    "Past misses",
+                    learned.misses
+                      .map(
+                        (m) => `${m.path} (${m.commit.slice(0, 7)} ${m.kind})`,
+                      )
+                      .join(", "),
+                  ] as const,
+                ]
+              : []),
           ],
           color,
           width,

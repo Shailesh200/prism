@@ -151,6 +151,24 @@ export const LensReviewRecordSchema = z.object({
 });
 export type LensReviewRecord = z.infer<typeof LensReviewRecordSchema>;
 
+/**
+ * A change Prism passed (a SHIP receipt) that a later local commit reverted or
+ * fixed on the same lines (M-105). Kept per repository in the lens store.
+ */
+export const LensMissSchema = z.object({
+  /** Short sha of the reverting or fixing commit. */
+  commit: z.string().min(4),
+  kind: z.enum(["revert", "fix"]),
+  subject: z.string(),
+  /** Repo-relative file whose SHIP-covered lines the commit touched. */
+  path: z.string().min(1),
+  lenses: z.array(LensIdSchema),
+  receiptId: z.string().min(1),
+  /** Commit date. */
+  at: z.string().datetime({ offset: true }),
+});
+export type LensMiss = z.infer<typeof LensMissSchema>;
+
 /** One lens as the Dashboard and `lens show` see it. */
 export const LensViewSchema = z.object({
   definition: LensDefinitionSchema,

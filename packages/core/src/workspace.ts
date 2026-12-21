@@ -148,6 +148,10 @@ import {
 import type { CoChangePartner } from "./git/co-change.js";
 import type { IndexWorkspaceOptions, PrismEnginePorts } from "./ports.js";
 import { feedbackScores } from "@repo-prism/shared/feedback-store";
+import { pastMissReasons } from "./git/outcomes.js";
+
+/** Risk added to a reviewed file with a recorded past miss (M-105). */
+const PAST_MISS_RISK = 20;
 
 /**
  * Coarse path → domain keyword heuristics for `explainArea` (M-048 Phase 5).
@@ -1497,7 +1501,18 @@ export function createWorkspace(options: {
           };
         })(),
       });
-      return ok(prepared);
+      const missed = await pastMissReasons(lastSnapshot.rootPath);
+      if (missed.size === 0) return ok(prepared);
+      return ok({
+        ...prepared,
+        pack: {
+          ...prepared.pack,
+          files: prepared.pack.files.map((file) => {
+            const reason = missed.get(file.path);
+            return reason ? { ...file, why: [...file.why, reason] } : file;
+          }),
+        },
+      });
     },
     listFindings() {
       const gate = ensureOpen();
@@ -1878,6 +1893,7 @@ export function createWorkspace(options: {
         judgments.push(...judgeOperational(path, text));
       }
       const items: ChangeReviewItem[] = [];
+      const missed = await pastMissReasons(rootPath);
       const callersOf = new Map<string, string[]>();
       const testsOf = new Map<string, string[]>();
       for (const path of analysed) {
@@ -1904,7 +1920,10 @@ export function createWorkspace(options: {
         );
         items.push({
           path: blast.value.origin.path ?? path,
-          risk: blast.value.risk,
+          // M-105: a file where a change Prism passed was later reverted or fixed.
+          risk: missed.has(path)
+            ? Math.min(100, blast.value.risk + PAST_MISS_RISK)
+            : blast.value.risk,
           affectedFilesCount: blast.value.affectedFiles.length,
           ...(blast.value.hardAffectedCount !== undefined
             ? { hardAffectedCount: blast.value.hardAffectedCount }
