@@ -4,7 +4,8 @@
  */
 
 import { access } from "node:fs/promises";
-import { ok } from "@repo-prism/shared";
+import { ok, unusedTools } from "@repo-prism/shared";
+import { readEventLines } from "@repo-prism/shared/events";
 import { workspaceCacheDir } from "@repo-prism/shared/prism-home";
 import { z } from "zod";
 import { boundList, limitInput } from "../limits.js";
@@ -134,6 +135,14 @@ export const capabilities = defineTool({
     return ok({
       capabilities: coreEntries,
     });
+  },
+  // M-105: tools this repository has not called in 30 days. A suggestion for
+  // `prism tools disable`; nothing is turned off here.
+  async present(value, _args, { workspaceRoot, env, tools }) {
+    const unused = unusedTools(readEventLines(env).lines, workspaceRoot).filter(
+      (name) => tools.has(name),
+    );
+    return { ...(value as object), unusedTools: unused };
   },
 });
 

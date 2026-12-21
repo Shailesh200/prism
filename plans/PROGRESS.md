@@ -110,6 +110,7 @@
 | M-098 [Proof with Claude Code](./milestones/M-098_real-agent-proof.md) | `milestone/M-098-real-agent-proof` | Open (round 4) | ☐ | ☐ | A/B harness, B6 rounds 1–3, `docs/benchmarks/2.x.md`, release gate. Gate fails 1 (Claude small-task cost). Round 4: Sonnet 5.5 complex / Opus small re-tests, follow-up quality, full gate. Envelope calibration dropped |
 | M-099 [Delete Dispatch + dead UI](./milestones/M-099_delete-dispatch.md) | `milestone/M-099-delete-dispatch` | Done | ☐ | ☐ | `f45ccb7`: 901 files, ~203k lines deleted (Dispatch, hub, app-shell, playground, host-session, repository-map, IDE extensions, health/report tools) |
 | M-100 [Relaunch](./milestones/M-100_relaunch.md) | `milestone/M-100-relaunch` | Built, not deployed | ☐ | ☐ | Website rebuilt (v6, prismhq.in, SEO, `/benchmarks`, paginated `/changelog`), docs for 2.0. Marketplace listing and `/demo` dropped. README updated 17 Oct. Deploy after owner review 18 Oct |
+| M-105 [Learning, setup benchmark, fewer tools](./milestones/M-105_learning.md) | `milestone/M-105-learning` | In Review | ☐ | ☐ | Outcome scan (reverts/fixes of SHIP lines → lens misses, `past miss` in prepare, +20 review risk), `prism review-comments import`, `prism bench setup` (dry-run tested; model runs not exercised), `prism tools` + `disabledTools[]` + `unusedTools` in `capabilities`/doctor |
 
 ## Legend
 

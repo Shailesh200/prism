@@ -36,6 +36,9 @@ import { overviewCommand } from "./commands/overview.js";
 import { startCommand } from "./commands/start.js";
 import { doctorCommand } from "./commands/doctor.js";
 import { statsCommand } from "./commands/stats.js";
+import { toolsCommand } from "./commands/tools.js";
+import { benchSetupCommand } from "./commands/bench.js";
+import { reviewCommentsCommand } from "./commands/review-comments.js";
 import { indexCommand } from "./commands/index-command.js";
 import {
   cyclesCommand,
@@ -192,6 +195,37 @@ export const COMMANDS: readonly CommandSpec[] = [
       },
     ],
     examples: ["prism stats", "prism stats --since 1d"],
+  },
+  {
+    name: "tools",
+    group: "Diagnostics",
+    summary:
+      "List the MCP tools, see which this repo has not used in 30 days, and turn tools off or on",
+    handler: toolsCommand,
+    arguments: [
+      { syntax: "[action]", description: "list (default), disable, or enable" },
+      { syntax: "[names...]", description: "disable/enable: tool names" },
+    ],
+    examples: [
+      "prism tools",
+      "prism tools disable knowledge_graph",
+      "prism tools enable knowledge_graph",
+    ],
+  },
+  {
+    name: "bench",
+    group: "Diagnostics",
+    summary:
+      "Measure your AI setup against a baseline on seeded tasks (costs model tokens; asks first)",
+    handler: benchSetupCommand,
+    arguments: [{ syntax: "<suite>", description: "setup" }],
+    options: [
+      {
+        flags: "--dry-run",
+        description: "Print the plan and estimate; call no model",
+      },
+    ],
+    examples: ["prism bench setup --dry-run", "prism bench setup --yes"],
   },
   {
     name: "data",
@@ -527,6 +561,22 @@ export const COMMANDS: readonly CommandSpec[] = [
       "prism receipts --last",
       "prism receipts show 1 --as markdown > receipt.md",
     ],
+  },
+  {
+    name: "review-comments",
+    group: "Assess a change",
+    summary:
+      "Import exported pull-request review comments and keep repeated ones as lens facts",
+    handler: reviewCommentsCommand,
+    arguments: [
+      { syntax: "<action>", description: "import" },
+      {
+        syntax: "<file>",
+        description:
+          "JSON from gh api repos/{owner}/{repo}/pulls/{n}/comments (Prism makes no network call)",
+      },
+    ],
+    examples: ["prism review-comments import comments.json"],
   },
   {
     name: "lens",

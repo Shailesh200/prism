@@ -22,6 +22,8 @@ export const UserConfigSchema = z
   .object({
     extraTools: z.array(z.string().min(1)).optional(),
     strength: StrengthSchema.optional(),
+    /** Tools left out of the MCP server (M-105); protected tools stay on. */
+    disabledTools: z.array(z.string().min(1)).optional(),
   })
   .strict();
 export type UserConfig = z.infer<typeof UserConfigSchema>;
@@ -179,6 +181,30 @@ export function setStrength(
             ),
           );
   if (!valid.ok) return valid;
+  mkdirSync(dirname(path), { recursive: true });
+  const temp = `${path}.${process.pid}.tmp`;
+  writeFileSync(temp, `${JSON.stringify(next, null, 2)}\n`);
+  renameSync(temp, path);
+  return ok({ path });
+}
+
+/** Write `disabledTools` into `~/.prism/config.json`, keeping every other key (M-105). */
+export function setDisabledTools(
+  names: readonly string[],
+  env: NodeJS.ProcessEnv = process.env,
+): Result<{ readonly path: string }, PrismError> {
+  const path = userConfigPath(env);
+  const current = readJsonObject(path);
+  if (!current.ok) return current;
+  const next = { ...current.value, disabledTools: [...new Set(names)].sort() };
+  if (!UserConfigSchema.safeParse(next).success) {
+    return err(
+      prismError(
+        PrismErrorCode.VALIDATION,
+        `Invalid ${path}; fix it before changing disabledTools`,
+      ),
+    );
+  }
   mkdirSync(dirname(path), { recursive: true });
   const temp = `${path}.${process.pid}.tmp`;
   writeFileSync(temp, `${JSON.stringify(next, null, 2)}\n`);
