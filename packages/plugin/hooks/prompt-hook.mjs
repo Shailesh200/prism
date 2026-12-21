@@ -24,7 +24,7 @@ var __export = (target, all) => {
 import { createHash as createHash4 } from "node:crypto";
 import {
   mkdirSync as mkdirSync5,
-  readFileSync as readFileSync3,
+  readFileSync as readFileSync4,
   writeFileSync as writeFileSync3,
 } from "node:fs";
 import {
@@ -456,7 +456,9 @@ function classifyBase(prompt) {
 // ../shared/src/events.ts
 import {
   appendFileSync,
+  existsSync as existsSync2,
   mkdirSync as mkdirSync2,
+  readFileSync,
   renameSync as renameSync2,
   rmSync as rmSync2,
   statSync as statSync2,
@@ -4901,6 +4903,15 @@ var LensReviewRecordSchema = exports_external.object({
     })
     .optional(),
 });
+var LensMissSchema = exports_external.object({
+  commit: exports_external.string().min(4),
+  kind: exports_external.enum(["revert", "fix"]),
+  subject: exports_external.string(),
+  path: exports_external.string().min(1),
+  lenses: exports_external.array(LensIdSchema),
+  receiptId: exports_external.string().min(1),
+  at: exports_external.string().datetime({ offset: true }),
+});
 var LensViewSchema = exports_external.object({
   definition: LensDefinitionSchema,
   facts: exports_external.array(LensFactSchema),
@@ -4933,6 +4944,8 @@ var StoreSchema = exports_external.object({
   lenses: exports_external.array(LensDefinitionSchema),
   facts: exports_external.array(LensFactSchema),
   reviews: exports_external.array(LensReviewRecordSchema),
+  misses: exports_external.array(LensMissSchema).optional(),
+  learnedThrough: exports_external.string().optional(),
 });
 var DefinitionsSchema = exports_external.object({
   lenses: exports_external.array(LensDefinitionSchema),
@@ -4940,6 +4953,8 @@ var DefinitionsSchema = exports_external.object({
 var WorkspaceSchema = exports_external.object({
   facts: exports_external.array(LensFactSchema).default([]),
   reviews: exports_external.array(LensReviewRecordSchema).default([]),
+  misses: exports_external.array(LensMissSchema).default([]),
+  learnedThrough: exports_external.string().optional(),
 });
 function lensStorePath(workspaceRoot, env = process.env) {
   return join3(workspacePrismDir(workspaceRoot, env), "lenses", "store.json");
@@ -4997,11 +5012,15 @@ async function readLensStore(workspaceRoot, env = process.env) {
   const local = WorkspaceSchema.parse({
     facts: workspace.value?.facts ?? [],
     reviews: workspace.value?.reviews ?? [],
+    misses: workspace.value?.misses ?? [],
+    learnedThrough: workspace.value?.learnedThrough,
   });
   return {
     lenses: definitions.value?.lenses ?? [],
     facts: local.facts,
     reviews: local.reviews,
+    misses: local.misses,
+    ...(local.learnedThrough ? { learnedThrough: local.learnedThrough } : {}),
   };
 }
 var ARCHITECT_PROCEDURE = `You are the Architect lens: the senior pass on structure. Use it for a new feature, a plan, or a pull request. Read the repo's shape before you propose anything.
@@ -5440,7 +5459,7 @@ import { createHash as createHash3 } from "node:crypto";
 import {
   mkdirSync as mkdirSync3,
   readdirSync as readdirSync2,
-  readFileSync,
+  readFileSync as readFileSync2,
   renameSync as renameSync3,
   statSync as statSync3,
   writeFileSync,
@@ -5461,7 +5480,7 @@ function sessionFilePath(root, sessionId, env = process.env) {
 }
 function readJson2(path) {
   try {
-    return JSON.parse(readFileSync(path, "utf8"));
+    return JSON.parse(readFileSync2(path, "utf8"));
   } catch (error) {
     if (error.code === "ENOENT") return;
     if (error instanceof SyntaxError) return;
@@ -5574,10 +5593,10 @@ function isSystemPrompt(prompt) {
 
 // ../shared/src/session-store.ts
 import {
-  existsSync as existsSync2,
+  existsSync as existsSync3,
   mkdirSync as mkdirSync4,
   readdirSync as readdirSync3,
-  readFileSync as readFileSync2,
+  readFileSync as readFileSync3,
   rmSync as rmSync3,
   statSync as statSync4,
   writeFileSync as writeFileSync2,
@@ -5603,9 +5622,9 @@ function emptySessionStore(sessionId, now = new Date()) {
 }
 function readSessionStore(sessionId, env = process.env, now = new Date()) {
   const path = sessionStorePath(sessionId, env);
-  if (!existsSync2(path)) return emptySessionStore(sessionId, now);
+  if (!existsSync3(path)) return emptySessionStore(sessionId, now);
   try {
-    const raw = JSON.parse(readFileSync2(path, "utf8"));
+    const raw = JSON.parse(readFileSync3(path, "utf8"));
     if (
       raw.schemaVersion !== SESSION_STORE_SCHEMA ||
       raw.sessionId !== sessionId ||
@@ -5675,7 +5694,7 @@ function markSessionOnce(root, sessionId, what, env) {
   );
   let marks = [];
   try {
-    marks = JSON.parse(readFileSync3(path, "utf8"));
+    marks = JSON.parse(readFileSync4(path, "utf8"));
   } catch (error) {
     if (error.code !== "ENOENT")
       degraded("prompt.session_marks", error, root, env);
@@ -5785,7 +5804,7 @@ function markLiteSession(root, sessionId, env) {
   const path = join6(workspacePrismDir(root, env), "hooks", "lite.json");
   let ids = [];
   try {
-    ids = JSON.parse(readFileSync3(path, "utf8"));
+    ids = JSON.parse(readFileSync4(path, "utf8"));
   } catch (error) {
     if (error.code !== "ENOENT")
       degraded("prompt.lite_session", error, root, env);

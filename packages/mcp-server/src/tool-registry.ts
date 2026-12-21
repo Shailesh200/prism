@@ -12,6 +12,7 @@ import type { McpServer } from "@modelcontextprotocol/sdk/server/mcp.js";
 import type { PrismWorkspace } from "@repo-prism/core";
 import { DAEMON_TIMEOUT, type DaemonOutcome } from "@repo-prism/daemon";
 import {
+  PROTECTED_TOOL_NAMES,
   PrismErrorCode,
   budgetFor,
   fitToBudget,
@@ -118,6 +119,19 @@ export const ALWAYS_LOAD_META = "anthropic/alwaysLoad";
  * Register every tool against the server, each wrapped in the same lifecycle:
  * open the workspace lazily, call Core, translate failure, serialise success.
  */
+/**
+ * `disabledTools[]` (M-105) applied: those tools are not registered, except
+ * the protected ones the hooks and instructions name. Unknown names are ignored.
+ */
+export function withoutDisabled<T extends { readonly name: string }>(
+  tools: readonly T[],
+  disabled: readonly string[] = [],
+): T[] {
+  const keep = new Set<string>(PROTECTED_TOOL_NAMES);
+  const off = new Set(disabled.filter((name) => !keep.has(name)));
+  return tools.filter((tool) => !off.has(tool.name));
+}
+
 /** The daemon did not answer. It is still working, so this process must not index too. */
 export function daemonStillWorking(
   attached: DaemonOutcome<unknown> | undefined,
@@ -154,7 +168,7 @@ export function registerTools(
       async (rawArgs: unknown) => {
         const started = Date.now();
         const note = (ok: boolean, code?: string) => {
-          // Local only: `prism stats`, the `/prism` guide and tips read it.
+          // Local only: `prism stats`, `prism tools list`, `doctor`, the `/prism` guide and tips read it.
           recordEvent(
             {
               event: `tool.${tool.name}`,

@@ -14,6 +14,7 @@ use this page when you need the exhaustive index.
 | Command | What it answers |
 |---|---|
 | `prism agents-md` | agents-md |
+| `prism bench` | bench |
 | `prism blast` | blast |
 | `prism completions` | completions |
 | `prism cycles` | cycles |
@@ -40,6 +41,7 @@ use this page when you need the exhaustive index.
 | `prism remember` | remember |
 | `prism rename` | rename |
 | `prism review` | review |
+| `prism review-comments` | review-comments |
 | `prism route` | route |
 | `prism safe-delete` | safe-delete |
 | `prism start` | start |
@@ -47,6 +49,7 @@ use this page when you need the exhaustive index.
 | `prism strength` | strength |
 | `prism symbol` | symbol |
 | `prism test-impact` | test-impact |
+| `prism tools` | tools |
 | `prism uninstall` | uninstall |
 | `prism upgrade` | upgrade |
 

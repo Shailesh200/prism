@@ -111,6 +111,7 @@
 | M-099 [Delete Dispatch + dead UI](./milestones/M-099_delete-dispatch.md) | `milestone/M-099-delete-dispatch` | Done | ☐ | ☐ | `f45ccb7`: 901 files, ~203k lines deleted (Dispatch, hub, app-shell, playground, host-session, repository-map, IDE extensions, health/report tools) |
 | M-100 [Relaunch](./milestones/M-100_relaunch.md) | `milestone/M-100-relaunch` | Built, not deployed | ☐ | ☐ | Website rebuilt (v6, prismhq.in, SEO, `/benchmarks`, paginated `/changelog`), docs for 2.0. Marketplace listing and `/demo` dropped. README updated 17 Oct. Deploy after owner review 18 Oct |
 | M-102 [Modes, commands, guide, tips, update notice](./milestones/M-102_modes-commands.md) | `milestone/M-102-modes-commands` | Verified | ✅ | ✅ | Sticky modes (ADR-0069), 13 new slash commands installed for Claude Code and Cursor, `/prism` guide + `capabilities.suggestions`, stop-hook tips, cache-only update notice, `prism upgrade` per package manager, opt-in `autoUpgrade` (ADR-0073). Merged to local main 2026-12-21; `verify:milestone` green |
+| M-105 [Learning, setup benchmark, fewer tools](./milestones/M-105_learning.md) | `milestone/M-105-learning` | In Review | ☐ | ☐ | Outcome scan (reverts/fixes of SHIP lines → lens misses, `past miss` in prepare, +20 review risk), `prism review-comments import`, `prism bench setup` (dry-run tested; model runs not exercised), `prism tools` + `disabledTools[]` + `unusedTools` in `capabilities`/doctor |
 
 ## Legend
 

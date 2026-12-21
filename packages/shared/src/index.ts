@@ -17,6 +17,9 @@ export {
   DEFAULT_TOOL_NAMES,
   HERO_TOOL_NAMES,
   OPT_IN_TOOL_NAMES,
+  PROTECTED_TOOL_NAMES,
+  UNUSED_TOOL_DAYS,
+  unusedTools,
 } from "./tool-names.js";
 export {
   err,
@@ -51,6 +54,7 @@ export {
   ReceiptFlagSchema,
   ReceiptLensLineSchema,
   ReceiptProofSchema,
+  ReceiptRangeSchema,
   SessionValueSchema,
   blockingChecks,
   offLimitsTouched,
@@ -63,6 +67,7 @@ export {
   type ReceiptFlag,
   type ReceiptLensLine,
   type ReceiptProof,
+  type ReceiptRange,
   type SessionValue,
   type ShipVerdict,
 } from "./receipt.js";
@@ -112,6 +117,7 @@ export {
   LensFactOriginSchema,
   LensFactSchema,
   LensIdSchema,
+  LensMissSchema,
   LensReviewRecordSchema,
   LensVerdictValueSchema,
   LensViewSchema,
@@ -119,6 +125,7 @@ export {
   type LensEvidence,
   type LensFact,
   type LensFactOrigin,
+  type LensMiss,
   type LensReviewRecord,
   type LensVerdictValue,
   type LensView,

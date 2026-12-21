@@ -314,6 +314,19 @@ prism receipts --last
 prism receipts show 1 --as markdown > receipt.md
 ```
 
+### `prism review-comments <action> <file>`
+
+Import exported pull-request review comments and keep repeated ones as lens facts
+
+| Argument | Meaning |
+|---|---|
+| `<action>` | import |
+| `<file>` | JSON from gh api repos/{owner}/{repo}/pulls/{n}/comments (Prism makes no network call) |
+
+```bash
+prism review-comments import comments.json
+```
+
 ### `prism lens [action] [target]`
 
 List, show, add or remove review lenses (shared by every repository), or overrule a lens check
@@ -624,6 +637,47 @@ prism stats
 
 ```bash
 prism stats --since 1d
+```
+
+### `prism tools [action] [names...]`
+
+List the MCP tools, see which this repo has not used in 30 days, and turn tools off or on
+
+| Argument | Meaning |
+|---|---|
+| `[action]` | list (default), disable, or enable |
+| `[names...]` | disable/enable: tool names |
+
+```bash
+prism tools
+```
+
+```bash
+prism tools disable knowledge_graph
+```
+
+```bash
+prism tools enable knowledge_graph
+```
+
+### `prism bench <suite>`
+
+Measure your AI setup against a baseline on seeded tasks (costs model tokens; asks first)
+
+| Argument | Meaning |
+|---|---|
+| `<suite>` | setup |
+
+| Option | Meaning |
+|---|---|
+| `--dry-run` | Print the plan and estimate; call no model |
+
+```bash
+prism bench setup --dry-run
+```
+
+```bash
+prism bench setup --yes
 ```
 
 ### `prism data prune`

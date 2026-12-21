@@ -389,6 +389,9 @@ const ARGUMENTS: Record<string, readonly string[]> = {
   data: ["prune"],
   remember: ["the fixture keeps widgets in one file"],
   guideline: ["keep widgets in one file"],
+  // No model call: the plan and estimate only.
+  bench: ["setup", "--dry-run"],
+  "review-comments": ["import", "no-such-comments.json"],
   forget: ["no-such-memory"],
   // Never a real client here: install writes editor configs under the real
   // home. An unknown client exercises the envelope without writing anything.
@@ -401,6 +404,8 @@ const EXPECT_FAILURE = new Set<string>([
   "install",
   // No install record in the test home: "not installed".
   "upgrade",
+  // No such export file: a validation error, nothing learned.
+  "review-comments",
 ]);
 
 describe("every command (M-029)", () => {
