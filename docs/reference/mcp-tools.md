@@ -80,9 +80,9 @@ Arguments: `path`.
 
 ## `explore_code`
 
-Everything about one file or symbol in a single call: usages, ownership, related and similar code, and a change timeline. Usages are bounded (default 50) via a nested wrapper so large files do not drown the response. Use when asked to understand a specific thing rather than the repository as a whole.
+Everything about one file or symbol in a single call: usages, ownership, related and similar code, and a change timeline. Usages are bounded (default 50) via a nested wrapper so large files do not drown the response. Use when asked to understand a specific thing rather than the repository as a whole. With `trace` (a pasted stack trace or CI log: JS/TS, Python, Go, Java/Kotlin, C#, Ruby, PHP, Rust) it maps each frame to file, line and enclosing symbol, lists recent local commits on that line and frames outside the repo, and gives the blast radius of the innermost in-repo frame.
 
-Arguments: `kind`, `path`, `name`, `start`, `limit`.
+Arguments: `kind`, `trace`, `path`, `name`, `start`, `limit`.
 
 ## `graph`
 
@@ -92,9 +92,9 @@ Arguments: `mode`, `name`, `kind`, `target`, `direction`, `from`, `to`, `maxHops
 
 ## `guard_session`
 
-Check my changes. With review:true, write the review from `review.reading` and do not print risk scores. Start with what the change does, then the finding count, with no Receipt on that line. Bold each group title: Critical, High, Low, and Nit. Number findings straight through. Bold each finding title. Under it, an unordered list: This code, Breaks when, Change, and Left as is. Keep `reading.notes`; a Critical stays Critical. Read `reading.targets` and only the callers and tests listed there, in the order correct, safe, load, tested, speed, then smaller code. A finding needs a concrete case. A caller that is not listed was not measured. After the findings, one explanation line and no Receipt label, then one line for what was not opened. End with one Receipt only: NO-SHIP if any finding is Critical, NOT PROVEN if any finding is High, otherwise SHIP, then the cheapest check or fix when it is not SHIP. Prism does not call a model; you write that review from the pack. Call before landing a session or to review a branch.
+Check my changes. With review:true, write the review from `review.reading` and do not print risk scores. Start with what the change does, then the finding count, with no Receipt on that line. Bold each group title: Critical, High, Low, and Nit. Number findings straight through. Bold each finding title. Under it, an unordered list: This code, Breaks when, Change, and Left as is. Keep `reading.notes`; a Critical stays Critical. Read `reading.targets` and only the callers and tests listed there, in the order correct, safe, load, tested, speed, then smaller code. A finding needs a concrete case. A caller that is not listed was not measured. After the findings, one explanation line and no Receipt label, then one line for what was not opened. When `plan` is present, list each acceptance point with its evidence and each `plan.outsidePack` file. End with one Receipt only: NO-SHIP if any finding is Critical, NOT PROVEN if any finding is High or `plan.verdict` is not_proven, otherwise SHIP, then the cheapest check or fix when it is not SHIP. Prism does not call a model; you write that review from the pack. Call before landing a session or to review a branch.
 
-Arguments: `preExistingChanges`, `review`, `paths`, `base`, `lens`, `format`.
+Arguments: `preExistingChanges`, `review`, `evidence`, `paths`, `base`, `lens`, `format`.
 
 ## `habits`
 
@@ -124,7 +124,7 @@ Arguments: `limit`.
 
 One call before you edit: `prism`, a one-line summary to start your reply with, the lens to work by (its steps, e.g. the smallest complete change), the files to open for this task (pack with exported signatures and path:line anchors), existing helpers to reuse, one House Style pointer, notes (remembered facts and ADR rationale), and a work order. Bodies only for the top symbol when it is ≤ 40 lines; otherwise call graph {mode:"symbol", path, name, body:true}. The whole answer fits a token budget (default 2000); when it is cut, `trimmed` says what was dropped. Ambiguous names come back as candidates; do not pick silently.
 
-Arguments: `task`, `budget`, `sessionId`, `refresh`.
+Arguments: `task`, `budget`, `sessionId`, `refresh`, `done`.
 
 ## `receipt`
 

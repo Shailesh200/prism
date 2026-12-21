@@ -10,7 +10,15 @@ import { FindingSchema } from "./schemas.js";
 
 export const ReceiptCheckSchema = z.object({
   name: z.string().min(1),
-  status: z.enum(["passed", "failed", "absent", "interrupted", "timeout"]),
+  /** `skipped`: the check applies but could not run here; `detail` says why (M-108). */
+  status: z.enum([
+    "passed",
+    "failed",
+    "absent",
+    "interrupted",
+    "timeout",
+    "skipped",
+  ]),
   detail: z.string(),
   durationMs: z.number().int().nonnegative(),
   /**

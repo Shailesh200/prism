@@ -316,10 +316,17 @@ export const COMMANDS: readonly CommandSpec[] = [
   {
     name: "explain",
     group: "Understand a repository",
-    summary: "What a file or folder is for, and who owns it",
+    summary: "What a file or folder is for, or where a stack trace points",
     handler: explainCommand,
-    arguments: [{ syntax: "<path>", description: "File or folder to explain" }],
-    examples: ["prism explain src/server"],
+    arguments: [{ syntax: "[path]", description: "File or folder to explain" }],
+    options: [
+      {
+        flags: "--trace <file>",
+        description:
+          "Map a stack trace or CI log (a file, or - for stdin) to files, symbols and recent commits",
+      },
+    ],
+    examples: ["prism explain src/server", "pbpaste | prism explain --trace -"],
   },
   {
     name: "explore",

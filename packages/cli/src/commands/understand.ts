@@ -6,14 +6,80 @@
  * be readable before it is complete.
  */
 
-import { ok } from "@repo-prism/shared";
+import { readFileSync } from "node:fs";
+import { resolve } from "node:path";
+import {
+  err,
+  ok,
+  prismError,
+  PrismErrorCode,
+  type TraceToCode,
+} from "@repo-prism/shared";
 import { paint, renderFields, renderHeading } from "../output.js";
 import type { CommandHandler } from "../runtime.js";
 import { plural, renderTable, wrap } from "../table.js";
 import { toWorkspaceRelative } from "../target.js";
 import { bound, parseLimit, truncationNote } from "../thresholds.js";
 
+/** `prism explain --trace <file|->` (M-108 C6): Core's traceToCode, rendered. */
+const traceCommand: CommandHandler = async (context) => {
+  const source = context.args.option("trace")!;
+  let text: string;
+  try {
+    text = readFileSync(
+      source === "-" ? 0 : resolve(context.cwd, source),
+      "utf8",
+    );
+  } catch (error) {
+    return err(
+      prismError(
+        PrismErrorCode.VALIDATION,
+        `Cannot read the trace from ${source === "-" ? "stdin" : source}: ${(error as Error).message}`,
+      ),
+    );
+  }
+  const opened = await context.open();
+  if (!opened.ok) return opened;
+  const report = await opened.value.traceToCode(text);
+  if (!report.ok) return report;
+  const data: TraceToCode = report.value;
+  return ok({
+    data,
+    human({ color, width }) {
+      const rows = data.frames.map((f, i) => [
+        `${i === data.top ? "→ " : "  "}${f.path ? `${f.path}:${f.line}` : `${f.file}:${f.line}`}`,
+        f.inRepo ? (f.symbol?.name ?? f.function ?? "") : "outside the repo",
+        f.commits[0]
+          ? `${f.commits[0].sha} ${f.commits[0].date} ${f.commits[0].subject}`
+          : "",
+      ]);
+      return [
+        renderHeading("Stack trace", color),
+        "",
+        renderTable({
+          columns: [
+            { header: "FRAME", flex: true },
+            { header: "SYMBOL" },
+            { header: "LAST COMMIT" },
+          ],
+          rows: rows.map((row) => row.map((text) => ({ text }))),
+          color,
+          width,
+        }),
+        ...(data.blast
+          ? [
+              "",
+              `Blast radius of the top frame: ${plural(data.blast.affectedFiles.length, "dependent file")}, risk ${Math.round(data.blast.risk)}`,
+            ]
+          : []),
+        ...data.notes.map((note) => paint(note, "dim", color)),
+      ].join("\n");
+    },
+  });
+};
+
 export const explainCommand: CommandHandler = async (context) => {
+  if (context.args.option("trace") !== undefined) return traceCommand(context);
   const [input] = context.args.positionals;
   const path = toWorkspaceRelative(
     context.workspace.path,

@@ -69,6 +69,8 @@ import {
   type PrepareChange,
   type FindingRef,
   type GuardSession,
+  type TraceFrame,
+  type TraceToCode,
   type DependencyGraphDto,
   type GraphSnapshotDto,
   type IndexProgressEvent,
@@ -124,6 +126,14 @@ import {
 } from "./prism-home.js";
 import { loadPrismConfigSync } from "./prism-config-load.js";
 import { readChangedPaths, type ChangedPaths } from "./git/changed-paths.js";
+import {
+  TRACE_GIT_CAP,
+  commitsForLine,
+  enclosingSymbol,
+  matchRepoPath,
+  parseStackTrace,
+  trackedFiles,
+} from "./trace.js";
 import {
   addPrismToGitignore,
   checkPrismGitignore,
@@ -376,6 +386,13 @@ export type PrismWorkspace = {
   getPrismGitignoreStatus(): Promise<PrismGitignoreStatus>;
   /** Add `.prism/` to the workspace `.gitignore`. A write, so never implicit. */
   addPrismToGitignore(): Promise<PrismGitignoreStatus>;
+  /**
+   * Error to code (M-108 C6): each frame of a pasted stack trace or CI log
+   * (JS/TS, Python, Go, Java/Kotlin, C#, Ruby, PHP, Rust) placed in this repo
+   * — file, line, enclosing symbol, recent local commits on that line — and
+   * the blast radius of the innermost in-repo frame. Requires `index()`.
+   */
+  traceToCode(text: string): Promise<Result<TraceToCode, PrismError>>;
   blastRadius(input: {
     kind: "file" | "symbol";
     id: string;
@@ -1700,6 +1717,79 @@ export function createWorkspace(options: {
         weeks,
         days: git.days,
       });
+    },
+    async traceToCode(text) {
+      const gate = ensureImpact();
+      if (!gate.ok) return gate;
+      const snapshot = gate.value;
+      const parsed = parseStackTrace(text);
+      const notes: string[] = [];
+      if (parsed.length === 0) {
+        notes.push("No stack frames found in the text.");
+        return ok({ frames: [], notes } satisfies TraceToCode);
+      }
+      const repoFiles = [
+        ...new Set([
+          ...snapshot.files.map((f) => f.path),
+          ...trackedFiles(rootPath),
+        ]),
+      ];
+      let gitCalls = 0;
+      const frames: TraceFrame[] = parsed.map((frame) => {
+        const path = matchRepoPath(frame.file, rootPath, repoFiles);
+        if (!path) return { ...frame, inRepo: false, commits: [] };
+        const symbol = enclosingSymbol(snapshot, path, frame.line);
+        const commits =
+          gitCalls++ < TRACE_GIT_CAP
+            ? commitsForLine(rootPath, path, frame.line)
+            : [];
+        return {
+          ...frame,
+          inRepo: true,
+          path,
+          ...(symbol ? { symbol } : {}),
+          commits,
+        };
+      });
+      if (gitCalls > TRACE_GIT_CAP) {
+        notes.push(
+          `Commits looked up for the first ${TRACE_GIT_CAP} in-repo frames only.`,
+        );
+      }
+      // Python prints the innermost call last; every other runtime prints it first.
+      const order = frames.map((_, i) => i);
+      if (frames[0]?.language === "python") order.reverse();
+      const top = order.find((i) => frames[i]!.inRepo);
+      if (top === undefined) {
+        notes.push("No frame matches a file in this repository.");
+        return ok({ frames, notes } satisfies TraceToCode);
+      }
+      const topFrame = frames[top]!;
+      const target = topFrame.symbol
+        ? {
+            kind: "symbol" as const,
+            id: topFrame.symbol.name,
+            path: topFrame.path!,
+          }
+        : { kind: "file" as const, id: topFrame.path! };
+      const supported = ensureSupported(target);
+      const blast = supported.ok
+        ? computeBlastRadius(
+            target,
+            impactContextFor(
+              supported.value,
+              target.kind === "symbol",
+              softImpactCache,
+            ),
+          )
+        : supported;
+      if (!blast.ok) notes.push(`No blast radius: ${blast.error.message}`);
+      return ok({
+        frames,
+        top,
+        ...(blast.ok ? { blast: blast.value } : {}),
+        notes,
+      } satisfies TraceToCode);
     },
     async blastRadius(input) {
       const gate = ensureSupported(input);

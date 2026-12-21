@@ -685,6 +685,28 @@ export const GuardFileSchema = z.object({
 export type GuardFile = z.infer<typeof GuardFileSchema>;
 
 /**
+ * Plan vs finish (M-108 C4): the acceptance points given to `prepare_change`
+ * (`done`) set against the session's changes. A point without evidence makes
+ * the verdict `not_proven`; `proof` names the cheapest way to close it.
+ */
+export const PlanCheckSchema = z.object({
+  task: z.string(),
+  preparedAt: z.string().datetime(),
+  acceptance: z.array(
+    z.object({
+      point: z.string().min(1),
+      status: z.enum(["evidenced", "missing"]),
+      evidence: z.string().min(1).optional(),
+    }),
+  ),
+  /** Changed non-test files the prepared pack did not name. */
+  outsidePack: z.array(RepoRelativePathSchema),
+  verdict: z.enum(["met", "not_proven"]),
+  proof: z.string().min(1).optional(),
+});
+export type PlanCheck = z.infer<typeof PlanCheckSchema>;
+
+/**
  * Prism Guard (M-072): the current session — dirty files minus whatever was
  * already dirty before a job started (ADR-0045 §3 subtract, ADR-0055 G1) —
  * ranked by blast risk, each carrying duplicate/orphan/boundary flags.
@@ -704,6 +726,8 @@ export const GuardSessionSchema = z.object({
   truncated: z.boolean(),
   /** Every flag above as a structured finding (plan P18), riskiest first. */
   findings: z.array(FindingSchema),
+  /** Set by `guard_session` when this session's prepare had acceptance points. */
+  plan: PlanCheckSchema.optional(),
 });
 export type GuardSession = z.infer<typeof GuardSessionSchema>;
 
@@ -1949,3 +1973,58 @@ export function parseDto<Schema extends z.ZodTypeAny>(
   const message = parsed.error.issues.map((i) => i.message).join("; ");
   return { ok: false, message };
 }
+
+/** Languages whose stack frames `traceToCode` reads (M-108 C6). */
+export const TRACE_LANGUAGES = [
+  "javascript",
+  "python",
+  "go",
+  "java",
+  "csharp",
+  "ruby",
+  "php",
+  "rust",
+] as const;
+
+export const TraceCommitSchema = z.object({
+  sha: z.string().min(1),
+  author: z.string(),
+  date: z.string(),
+  subject: z.string(),
+});
+export type TraceCommit = z.infer<typeof TraceCommitSchema>;
+
+/** One stack frame, mapped to the repository when it can be (M-108 C6). */
+export const TraceFrameSchema = z.object({
+  language: z.enum(TRACE_LANGUAGES),
+  /** The file as the trace wrote it. */
+  file: z.string().min(1),
+  line: z.number().int().positive(),
+  column: z.number().int().positive().optional(),
+  /** The function the trace names, when it names one. */
+  function: z.string().min(1).optional(),
+  /** False: no file in this repository matches (a library, the runtime). */
+  inRepo: z.boolean(),
+  path: RepoRelativePathSchema.optional(),
+  /** Innermost indexed symbol enclosing the line. */
+  symbol: z
+    .object({
+      name: z.string().min(1),
+      kind: z.string().min(1),
+      line: z.number().int().positive(),
+    })
+    .optional(),
+  /** Recent local commits that touched this line (`git log -L`). */
+  commits: z.array(TraceCommitSchema),
+});
+export type TraceFrame = z.infer<typeof TraceFrameSchema>;
+
+export const TraceToCodeSchema = z.object({
+  frames: z.array(TraceFrameSchema),
+  /** Index into `frames` of the innermost frame in this repository. */
+  top: z.number().int().nonnegative().optional(),
+  /** Blast radius of the top frame's symbol (or file). */
+  blast: BlastRadiusReportSchema.optional(),
+  notes: z.array(z.string().min(1)),
+});
+export type TraceToCode = z.infer<typeof TraceToCodeSchema>;
