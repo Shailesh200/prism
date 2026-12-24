@@ -2,6 +2,7 @@ import {
   access,
   mkdir,
   mkdtemp,
+  readdir,
   readFile,
   rm,
   symlink,
@@ -12,11 +13,14 @@ import { join, resolve } from "node:path";
 import { afterEach, describe, expect, it } from "vitest";
 import {
   ensureWorkspacePrism,
+  ensureWorkspacePrismSync,
   forgetWorkspaceMemory,
   legacyWorkspaceMemoryPath,
   loadWorkspaceMemories,
   migrateWorkspaceMemories,
+  relocatePrismWorktrees,
   rememberWorkspaceMemory,
+  removeLeftoverRepoPrism,
   useLocalPrismStore,
   workspaceKey,
   workspaceMemoryPath,
@@ -62,6 +66,89 @@ describe("workspace prism home", () => {
     await expect(access(join(repo, ".prism"))).rejects.toMatchObject({
       code: "ENOENT",
     });
+  });
+
+  it("does not recurse or wipe PRISM_HOME in ensureWorkspacePrismSync when workspaceRoot is its parent", async () => {
+    const fakeHome = await mkdtemp(join(tmpdir(), "prism-fake-home-sync-"));
+    temps.push(fakeHome);
+    const prismHome = join(fakeHome, ".prism");
+    const env = { PRISM_HOME: prismHome };
+    await mkdir(join(prismHome, "workspaces", "sibling"), { recursive: true });
+    await writeFile(join(prismHome, "install.json"), '{"v":1}');
+    await writeFile(
+      join(prismHome, "workspaces", "sibling", "notes.json"),
+      '{"keep":true}',
+    );
+
+    const dest = ensureWorkspacePrismSync(fakeHome, env);
+    expect(dest).toBe(join(prismHome, "workspaces", workspaceKey(fakeHome)));
+    expect(await readdir(dest)).toEqual([]);
+    expect(await readFile(join(prismHome, "install.json"), "utf8")).toBe(
+      '{"v":1}',
+    );
+    expect(
+      await readFile(
+        join(prismHome, "workspaces", "sibling", "notes.json"),
+        "utf8",
+      ),
+    ).toBe('{"keep":true}');
+  });
+
+  it("does not recurse or wipe PRISM_HOME in ensureWorkspacePrism when workspaceRoot is its parent", async () => {
+    const fakeHome = await mkdtemp(join(tmpdir(), "prism-fake-home-async-"));
+    temps.push(fakeHome);
+    const prismHome = join(fakeHome, ".prism");
+    const env = { PRISM_HOME: prismHome };
+    await mkdir(join(prismHome, "workspaces", "sibling"), { recursive: true });
+    await mkdir(join(prismHome, "dispatch", "worktrees", "wt-1"), {
+      recursive: true,
+    });
+    await writeFile(join(prismHome, "install.json"), '{"v":1}');
+    await writeFile(
+      join(prismHome, "workspaces", "sibling", "notes.json"),
+      '{"keep":true}',
+    );
+
+    const dest = await ensureWorkspacePrism(fakeHome, env);
+    expect(dest).toBe(join(prismHome, "workspaces", workspaceKey(fakeHome)));
+    expect(await readdir(dest)).toEqual([]);
+    expect(await readFile(join(prismHome, "install.json"), "utf8")).toBe(
+      '{"v":1}',
+    );
+    expect(
+      await readFile(
+        join(prismHome, "workspaces", "sibling", "notes.json"),
+        "utf8",
+      ),
+    ).toBe('{"keep":true}');
+    await expect(
+      access(join(prismHome, "dispatch", "worktrees", "wt-1")),
+    ).resolves.toBeUndefined();
+  });
+
+  it("does not relocate worktrees or delete PRISM_HOME when workspaceRoot is its parent", async () => {
+    const fakeHome = await mkdtemp(join(tmpdir(), "prism-fake-home-rm-"));
+    temps.push(fakeHome);
+    const prismHome = join(fakeHome, ".prism");
+    const env = { PRISM_HOME: prismHome };
+    await mkdir(join(prismHome, "workspaces", "sibling"), { recursive: true });
+    await mkdir(join(prismHome, "dispatch", "worktrees", "wt-1"), {
+      recursive: true,
+    });
+    await writeFile(join(prismHome, "install.json"), '{"v":1}');
+
+    await relocatePrismWorktrees(fakeHome, env);
+    await removeLeftoverRepoPrism(fakeHome, env);
+
+    expect(await readFile(join(prismHome, "install.json"), "utf8")).toBe(
+      '{"v":1}',
+    );
+    await expect(
+      access(join(prismHome, "workspaces", "sibling")),
+    ).resolves.toBeUndefined();
+    await expect(
+      access(join(prismHome, "dispatch", "worktrees", "wt-1")),
+    ).resolves.toBeUndefined();
   });
 
   it("keys a symlinked path and its target to one store", async () => {

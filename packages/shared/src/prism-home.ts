@@ -33,7 +33,15 @@ import {
   writeFile,
 } from "node:fs/promises";
 import { homedir, tmpdir } from "node:os";
-import { basename, join, resolve } from "node:path";
+import {
+  basename,
+  dirname,
+  isAbsolute,
+  join,
+  relative,
+  resolve,
+  sep,
+} from "node:path";
 import {
   rewriteMemoryAnchors,
   type MemoryAnchorChange,
@@ -172,7 +180,63 @@ function isPendingWorktrees(src: string, name: string): boolean {
 const PENDING_JOB_FILES = new Set(["jobs.json", "jobs.json.migrated"]);
 const PENDING_DISPATCH_DIRS = new Set(["worktrees"]);
 
-function copyMissingSync(src: string, dest: string): void {
+function canonicalPath(target: string): string {
+  const resolved = resolve(target);
+  try {
+    return realpathSync.native(resolved);
+  } catch {
+    const tail: string[] = [];
+    let current = resolved;
+    while (true) {
+      const parent = dirname(current);
+      if (parent === current) return resolved;
+      tail.unshift(basename(current));
+      current = parent;
+      try {
+        return join(realpathSync.native(current), ...tail);
+      } catch {
+        /* walk up to nearest existing ancestor */
+      }
+    }
+  }
+}
+
+function normalizeForCompare(target: string): string {
+  const path = canonicalPath(target);
+  return process.platform === "win32" ? path.toLowerCase() : path;
+}
+
+function isSameOrSubpath(parent: string, child: string): boolean {
+  const rel = relative(normalizeForCompare(parent), normalizeForCompare(child));
+  if (rel === "") return true;
+  if (rel === ".." || rel.startsWith(`..${sep}`)) return false;
+  return !isAbsolute(rel);
+}
+
+/**
+ * True when `<workspaceRoot>/.prism` is or contains the machine-wide Prism home
+ * or the destination workspace store (e.g. when `workspaceRoot` is `~`).
+ * Migrating or deleting `leftover` in that case would recursively copy into
+ * itself and wipe `~/.prism`.
+ */
+function overlapsPrismStore(
+  leftover: string,
+  dest: string,
+  env: NodeJS.ProcessEnv,
+): boolean {
+  return (
+    isSameOrSubpath(leftover, dest) ||
+    isSameOrSubpath(dest, leftover) ||
+    isSameOrSubpath(leftover, prismHomeDir(env))
+  );
+}
+
+function copyMissingSync(
+  src: string,
+  dest: string,
+  rootDest: string = dest,
+): void {
+  if (isSameOrSubpath(src, rootDest) || isSameOrSubpath(rootDest, src)) return;
   mkdirSync(dest, { recursive: true });
   for (const name of readdirSync(src)) {
     if (skipName(name) || isPendingWorktrees(src, name)) continue;
@@ -180,7 +244,7 @@ function copyMissingSync(src: string, dest: string): void {
     const to = join(dest, name);
     const st = statSync(from);
     if (st.isDirectory()) {
-      copyMissingSync(from, to);
+      copyMissingSync(from, to, rootDest);
       continue;
     }
     if (!existsSync(to)) {
@@ -190,7 +254,12 @@ function copyMissingSync(src: string, dest: string): void {
   }
 }
 
-async function copyMissing(src: string, dest: string): Promise<void> {
+async function copyMissing(
+  src: string,
+  dest: string,
+  rootDest: string = dest,
+): Promise<void> {
+  if (isSameOrSubpath(src, rootDest) || isSameOrSubpath(rootDest, src)) return;
   await mkdir(dest, { recursive: true });
   for (const name of await readdir(src)) {
     if (skipName(name) || isPendingWorktrees(src, name)) continue;
@@ -198,7 +267,7 @@ async function copyMissing(src: string, dest: string): Promise<void> {
     const to = join(dest, name);
     const st = await stat(from);
     if (st.isDirectory()) {
-      await copyMissing(from, to);
+      await copyMissing(from, to, rootDest);
       continue;
     }
     try {
@@ -332,7 +401,7 @@ export function ensureWorkspacePrismSync(
   }
   mkdirSync(dest, { recursive: true });
   const leftover = legacyRepoPrismDir(workspaceRoot);
-  if (existsSync(leftover) && resolve(leftover) !== resolve(dest)) {
+  if (existsSync(leftover) && !overlapsPrismStore(leftover, dest, env)) {
     copyMissingSync(leftover, dest);
     removeCopiedLeftoverSync(leftover);
   }
@@ -353,7 +422,7 @@ export async function ensureWorkspacePrism(
   const leftover = legacyRepoPrismDir(workspaceRoot);
   try {
     await stat(leftover);
-    if (resolve(leftover) !== resolve(dest)) {
+    if (!overlapsPrismStore(leftover, dest, env)) {
       await copyMissing(leftover, dest);
       await relocatePrismWorktrees(workspaceRoot, env);
       await removeCopiedLeftover(leftover);
@@ -371,12 +440,11 @@ export async function relocatePrismWorktrees(
   env: NodeJS.ProcessEnv = process.env,
 ): Promise<void> {
   if (useLocalPrismStore(env)) return;
+  const dest = workspacePrismDir(workspaceRoot, env);
+  const leftover = legacyRepoPrismDir(workspaceRoot);
+  if (overlapsPrismStore(leftover, dest, env)) return;
   const destTrees = join(workspaceDispatchDir(workspaceRoot, env), "worktrees");
-  const leftoverTrees = join(
-    legacyRepoPrismDir(workspaceRoot),
-    "dispatch",
-    "worktrees",
-  );
+  const leftoverTrees = join(leftover, "dispatch", "worktrees");
   try {
     await stat(leftoverTrees);
   } catch {
@@ -416,8 +484,9 @@ export async function removeLeftoverRepoPrism(
   env: NodeJS.ProcessEnv = process.env,
 ): Promise<void> {
   if (useLocalPrismStore(env)) return;
+  const dest = workspacePrismDir(workspaceRoot, env);
   const leftover = legacyRepoPrismDir(workspaceRoot);
-  if (resolve(leftover) === resolve(workspacePrismDir(workspaceRoot, env))) {
+  if (overlapsPrismStore(leftover, dest, env)) {
     return;
   }
   const liveJobs = join(leftover, "dispatch", "jobs.json");
